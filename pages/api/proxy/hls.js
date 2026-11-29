@@ -51,8 +51,15 @@ const DEFAULT_UA =
 // service), các mirror còn lại chỉ là ứng viên dự phòng cho CDN kiểm tra
 // Referer theo domain khác. GIỮ ĐỒNG BỘ với m3uPlaylist.js.
 const GAVANG_MAIN = String(process.env.GAVANG_DOMAIN || process.env.GAVANG_BASE_URL || 'https://gavanglinkp.tv').replace(/\/+$/, '');
-const GAVANG_PLAYER = String(process.env.GAVANG_PLAYER_DOMAIN || 'https://playyyz4.cc').replace(/\/+$/, ''); // origin iframe player thật (16/11/2026)
-const GAVANG_ORIGINS = [...new Set([GAVANG_PLAYER, GAVANG_MAIN, 'https://gavanglinkp.tv', 'https://gavangtv.tv', 'https://gavangtvv.cc'])].map((d) => `${d}/`);
+// FIX (27/10/2026): domain chính thức đứng TRƯỚC, domain dùng để lấy danh sách (có thể là bản sao/clone như
+// gavang1.org -> CDN trả clip "bản sao") chỉ còn dự phòng ở cuối — đồng bộ với m3uPlaylist.js.
+const GAVANG_OFFICIAL_EXTRA = String(process.env.GAVANG_OFFICIAL_DOMAINS || '')
+  .split(',')
+  .map((d) => d.trim().replace(/\/+$/, ''))
+  .filter((d) => /^https?:\/\//i.test(d));
+// Referer THẬT của CDN Gà Vàng = domain trang player nhúng (bắt DevTools 29/11/2026: origin https://playyyz5.cc).
+const GAVANG_PLAYER_MAIN = String(process.env.GAVANG_PLAYER_DOMAIN || 'https://playyyz5.cc').trim().replace(/\/+$/, '');
+const GAVANG_ORIGINS = [...new Set([GAVANG_PLAYER_MAIN, ...GAVANG_OFFICIAL_EXTRA, 'https://gavanglinkp.tv', 'https://gavangtv.tv', 'https://gavangtvv.cc', GAVANG_MAIN])].map((d) => `${d}/`);
 
 // Sao Kê dùng CHUNG 2 CDN với Chuối Chiến (hdplaylink.com, edgemaxcdn.org — xem
 // saoke.service.js) nên thử domain thật của Sao Kê (SAOKE_DOMAIN) TRƯỚC, rồi mới tới
@@ -119,7 +126,7 @@ function readDetectedReferers(source) {
 }
 
 const REFERER_BY_SOURCE = {
-  giovang: process.env.GIOVANG_DOMAIN || 'https://giovang.love', // trang Giờ Vàng hiện là giovang.love (03/11/2026)
+  giovang: process.env.GIOVANG_DOMAIN || 'https://giovang.blog', // giovang.city đã redirect sang giovang.blog (30/09/2026)
   // FIX (25/09/2026 — bắt được request THẬT từ DevTools, xem chú thích ở
   // REFERER_CANDIDATES_BY_SOURCE bên dưới): domain player CHUẨN không phải
   // live05.chuoichientv.me/chuoichientv.link như đoán trước đây, mà là
@@ -236,7 +243,7 @@ const REFERER_CANDIDATES_BY_SOURCE = {
   // chứng mới, tránh lặp lại vòng dò mù đã từng tốn công ở Chuối Chiên.
   phalang: [`${REFERER_BY_SOURCE.phalang}/`, REFERER_BY_SOURCE.phalang, null], // có "/" cuối trước, giống trình duyệt thật (29/09/2026)
   gavang: [...GAVANG_ORIGINS, null],
-  xoilac: ['https://xl365.domainkqt.cc/', `${REFERER_BY_SOURCE.xoilac}/`, null], // FIX (31/10/2026): bỏ domain cũ cứng xoilacxcw.tv
+  xoilac: ['https://xl365.domainkqt.cc/', `${REFERER_BY_SOURCE.xoilac}/`, 'https://xoilacxcw.tv/', null],
   // Xoigac: request m3u8 thật (04/10/2026) tới AWS IVS (*.playlist.live-video.net) KHÔNG gửi Referer -> thử không Referer trước.
   xoigac: [null, `${REFERER_BY_SOURCE.xoigac}/`],
   xoiche: [null, `${REFERER_BY_SOURCE.xoiche}/`],
@@ -244,8 +251,6 @@ const REFERER_CANDIDATES_BY_SOURCE = {
   // #EXTVLCOPT Referer chuoichientv): trang Sao Kê tự phát bằng Referer LÀ
   // CHÍNH DOMAIN CỦA NÓ, nên Referer đúng phải là SAOKE_SITE — đặt LÊN ĐẦU.
   // Referer Chuối Chiến chỉ còn là ứng viên dự phòng.
-  // Khán Đài (26/11/2026): DevTools thật -> m3u8 ở play.saigon8386.live gửi Referer https://khandaia.one/ + Origin https://khandaia.one.
-  khandaitv: [`${String(process.env.KHANDAITV_DOMAIN || process.env.KHANDAITV_BASE_URL || 'https://khandaia.one').replace(/\/+$/, '')}/`, null],
   saoke: [`${SAOKE_PLAYER}/`, `${SAOKE_SITE}/`, 'https://live05.chuoichientv.me/', 'https://chuoichientv.link/', null]
 };
 
@@ -434,17 +439,6 @@ function rewriteM3u8(text, baseUrl, source) {
   return rewritten.join('\n');
 }
 
-// Segment đặt tên giả IMG_xxxx.jpg|png|webp (thực chất là MPEG-TS).
-// Nếu CDN chèn "header ảnh" phía trước dữ liệu TS thì cắt bỏ tới chỗ có đồng bộ TS (0x47 mỗi 188 byte); không tìm thấy -> giữ nguyên.
-const TS_SNIFF_BYTES = 8192 + 400;
-function findTsStart(buf) {
-  const max = Math.min(buf.length - 377, 8192);
-  for (let i = 0; i < max; i += 1) {
-    if (buf[i] === 0x47 && buf[i + 188] === 0x47 && buf[i + 376] === 0x47) return i;
-  }
-  return 0;
-}
-
 export default async function handler(req, res) {
   // Gắn CORS ngay từ đầu, kể cả khi lỗi bên dưới, để không rơi vào tình
   // huống ẩn: proxy trả lỗi 4xx/5xx nhưng vẫn thiếu header CORS khiến
@@ -509,13 +503,10 @@ export default async function handler(req, res) {
 
     // Nhị phân (segment .ts, .key, .aac...) — stream thẳng, không buffer cả
     // file vào bộ nhớ, giữ nguyên header liên quan tới phát video/seek.
-    const isDisguisedSegment = /\/ingest\/[^/]+\/[^/?]+\.(jpe?g|png|webp|gif|bmp|ico)(\?|$)/i.test(finalUrl);
-    const stripPrefix = isDisguisedSegment && upstream.status === 200 && !req.headers.range;
     res.status(upstream.status);
-    if (isDisguisedSegment) res.setHeader('Content-Type', 'video/mp2t');
-    else if (contentType) res.setHeader('Content-Type', contentType);
+    if (contentType) res.setHeader('Content-Type', contentType);
     const contentLength = upstream.headers.get('content-length');
-    if (contentLength && !stripPrefix) res.setHeader('Content-Length', contentLength);
+    if (contentLength) res.setHeader('Content-Length', contentLength);
     const contentRange = upstream.headers.get('content-range');
     if (contentRange) res.setHeader('Content-Range', contentRange);
     res.setHeader('Accept-Ranges', 'bytes');
@@ -527,17 +518,12 @@ export default async function handler(req, res) {
     }
 
     const reader = upstream.body.getReader();
-    let head = stripPrefix ? Buffer.alloc(0) : null;
     // eslint-disable-next-line no-constant-condition
     while (true) {
       const { done, value } = await reader.read();
       if (done) break;
-      const chunk = Buffer.from(value);
-      if (head === null) { res.write(chunk); continue; }
-      head = Buffer.concat([head, chunk]);
-      if (head.length >= TS_SNIFF_BYTES) { res.write(head.subarray(findTsStart(head))); head = null; }
+      res.write(Buffer.from(value));
     }
-    if (head && head.length) res.write(head.subarray(findTsStart(head)));
     res.end();
   } catch (err) {
     console.error('[api/proxy/hls]', err?.message, '| target:', target);

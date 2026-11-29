@@ -1,5 +1,4 @@
 import { pickBestStream } from '@/src/utils/streamQuality';
-import { isDebugEnabledFor, debugOkTagEnabled, probeStreamForDebug, getDebugNotes } from '@/src/utils/streamDebug';
 import {
   formatKickoffHourFirst,
   toMatchTimeMs,
@@ -86,7 +85,6 @@ function getSportIcon(match) {
   if (/badminton|cau-long|cầu lông/.test(raw)) return '🏸';
   if (/tennis/.test(raw)) return '🎾';
   if (/f1|motor|dua-xe|đua xe/.test(raw)) return '🏎️';
-  if (/bongchay|bong-chay|baseball|bóng chày/.test(raw)) return '⚾'; // FIX 15/11/2026: môn 'bongchay' (bóng chày) trước đây rơi về ⚽
   return '⚽';
 }
 
@@ -121,8 +119,7 @@ const REFERER_CANDIDATES_BY_SOURCE = {
     null
   ],
   // FIX (30/09/2026): giovang.city đã redirect sang giovang.blog; giovang.cv là mirror còn nhắc trên trang.
-  // FIX (03/11/2026): trang Giờ Vàng hiện là giovang.love (Referer trong playlist phải là https://giovang.love/).
-  giovang: [...new Set([`${String(process.env.GIOVANG_DOMAIN || 'https://giovang.cam').replace(/\/+$/, '')}/`, 'https://giovang.cam/', 'https://giovang.love/', 'https://giovang.blog/', 'https://giovang.cv/'])].concat([null]),
+  giovang: [`${String(process.env.GIOVANG_DOMAIN || 'https://giovang.blog').replace(/\/+$/, '')}/`, 'https://giovang.cv/', null],
   // FIX (29/09/2026): trình duyệt thật luôn gửi Referer có dấu "/" cuối
   // (https://phalang.live/) — đặt bản có "/" LÊN ĐẦU cho khớp CDN kiểm tra chuỗi chính xác.
   phalang: [`${String(process.env.PHALANG_DOMAIN || 'https://phalang.live').replace(/\/+$/, '')}/`, String(process.env.PHALANG_DOMAIN || 'https://phalang.live').replace(/\/+$/, ''), null],
@@ -131,16 +128,27 @@ const REFERER_CANDIDATES_BY_SOURCE = {
   // chưa từng có Referer nào được gắn):
   // FIX (24/09/2026): đồng bộ với pages/api/proxy/hls.js — domain chính
   // (GAVANG_DOMAIN) trước, kèm 2 mirror dự phòng, cuối cùng là không Referer.
+  // FIX (27/10/2026 — "Gà Vàng (gavang1.org) bấm Server 1 báo 'đang xem bản sao, xem tại trang chính
+  // thức'"): domain DÙNG ĐỂ LẤY DANH SÁCH TRẬN (GAVANG_DOMAIN, vd gavang1.org — thực chất là 1 bản
+  // sao/clone) KHÔNG phải domain CDN coi là trang chính thức. Trước đây nó đứng ĐẦU danh sách Referer
+  // và vì CDN chặn IP máy chủ CI (dò luôn thất bại) nên code lấy ứng viên ĐẦU TIÊN làm best-guess ->
+  // mọi link bị gắn Referer của bản sao -> CDN trả clip "bản sao". Giờ các domain CHÍNH THỨC đã biết
+  // (và GAVANG_OFFICIAL_DOMAINS nếu cấu hình, phân tách bằng dấu phẩy) đứng TRƯỚC; domain bản sao
+  // chỉ còn dự phòng ở cuối. Ép 1 giá trị cố định: đặt GAVANG_IPTV_REFERER (xem getOverrideReferer).
   gavang: [
     ...new Set([
-      // FIX (16/11/2026 lần 3): trình duyệt thật phát link qua iframe player https://playyyz4.cc/ nên Referer/Origin gửi tới CDN
-      // (playback.livetl00x.com) là origin của iframe, KHÔNG phải gavang13.live -> đặt LÊN ĐẦU (đổi bằng GAVANG_PLAYER_DOMAIN).
-      String(process.env.GAVANG_PLAYER_DOMAIN || 'https://playyyz4.cc').replace(/\/+$/, ''),
-      String(process.env.GAVANG_DOMAIN || process.env.GAVANG_BASE_URL || 'https://gavang13.live').replace(/\/+$/, ''),
-      'https://gavang13.live',
+      // FIX (29/11/2026): Referer THẬT của CDN Gà Vàng là domain trang PLAYER nhúng (bắt DevTools:
+      // origin https://playyyz5.cc) — thường đã được gavang.service.js gắn thẳng vào stream.referer
+      // (tự dò từ trang chi tiết trận); mục này chỉ là dự phòng khi thiếu field đó.
+      String(process.env.GAVANG_PLAYER_DOMAIN || 'https://playyyz5.cc').trim().replace(/\/+$/, ''),
+      ...String(process.env.GAVANG_OFFICIAL_DOMAINS || '')
+        .split(',')
+        .map((d) => d.trim().replace(/\/+$/, ''))
+        .filter((d) => /^https?:\/\//i.test(d)),
       'https://gavanglinkp.tv',
       'https://gavangtv.tv',
-      'https://gavangtvv.cc'
+      'https://gavangtvv.cc',
+      String(process.env.GAVANG_DOMAIN || process.env.GAVANG_BASE_URL || 'https://gavanglinkp.tv').replace(/\/+$/, '')
     ])
   ].map((d) => `${d}/`).concat([null]),
   // Sao Kê dùng CHUNG 2 CDN với Chuối Chiến (stream.hdplaylink.com,
@@ -162,8 +170,8 @@ const REFERER_CANDIDATES_BY_SOURCE = {
   // bại. Xem getXoilacEmbedReferer() + nhánh riêng trong resolveIptvReferer(): xoilac KHÔNG dò nữa.
   xoilac: [
     getXoilacEmbedReferer(),
-    `${String(process.env.XOILAC_DOMAIN || process.env.XOILAC_BASE_URL || 'https://xoilacvau.tv').replace(/\/+$/, '')}/`,
-    // FIX (31/10/2026): bỏ 'https://xoilacxcw.tv/' (domain cũ cứng) — Xôi Lạc xoay domain liên tục nên không còn domain cũ nào trong code.
+    `${String(process.env.XOILAC_DOMAIN || process.env.XOILAC_BASE_URL || 'https://xoilacxc.tv').replace(/\/+$/, '')}/`,
+    'https://xoilacxcw.tv/',
     null
   ],
   // Xoigac TV (04/10/2026): request m3u8 thật tới AWS IVS (*.playlist.live-video.net)
@@ -177,8 +185,6 @@ const REFERER_CANDIDATES_BY_SOURCE = {
     null,
     `${String(process.env.XOICHE_DOMAIN || process.env.XOICHE_BASE_URL || 'https://xoiche.live').replace(/\/+$/, '')}/`
   ],
-  // Khán Đài (26/11/2026): Referer https://khandaia.one/ (Origin suy ra từ đó) — bắt từ DevTools thật.
-  khandaitv: [`${String(process.env.KHANDAITV_DOMAIN || process.env.KHANDAITV_BASE_URL || 'https://khandaia.one').replace(/\/+$/, '')}/`, null],
   saoke: [
     // Referer/Origin thật của player (bắt từ DevTools 24/09/2026) — đặt LÊN ĐẦU.
     `${String(process.env.SAOKE_PLAYER_DOMAIN || 'https://sk.mediastation.live').replace(/\/+$/, '')}/`,
@@ -353,14 +359,7 @@ export async function preferHlsForIptv(stream) {
   const candidate = flvToM3u8Candidate(url);
   if (!candidate) return stream;
 
-  // FIX (04/11/2026 — "toàn bộ trận Xôi Lạc không xem được"; lộ ra khi thêm debug trong playlist): verifyStreamUrlPlayable()
-  // coi link là "phát được" miễn KHÔNG trả HTML — kể cả 404 không có Content-Type, 403 dạng JSON hay TIMEOUT 3s (lỗi mạng
-  // nào ngoài DNS cũng trả true). Hậu quả: link FLV thật bị thay bằng bản .m3u8 ĐOÁN MÒ không tồn tại. Giờ chỉ nâng lên HLS khi
-  // bản đoán trả HTTP 2xx và nội dung đúng là playlist HLS (#EXTM3U), thử với đúng Referer của nguồn; mọi trường hợp còn lại
-  // (404/403/timeout/không rõ) GIỮ NGUYÊN link FLV gốc do nguồn cung cấp.
-  const ok = await probeStreamForDebug(candidate, { referer: stream?.referer || '' })
-    .then((r) => !!(r.ok && r.kind === 'hls'))
-    .catch(() => false);
+  const ok = await verifyStreamUrlPlayable(candidate).catch(() => false);
   if (!ok) return stream;
 
   return { ...stream, playUrl: candidate, m3u8Url: candidate, format: 'hls' };
@@ -436,36 +435,6 @@ export function buildM3uPlaylist(entries = [], options = {}) {
   lines.push(`# ===== Tất cả trận, sắp theo giờ thi đấu thực — ${summary} =====`);
   lines.push('');
 
-  // DEBUG TÓM TẮT THEO NGUỒN: mỗi nguồn 1 dòng chú thích + 1 kênh "🔧 DEBUG ..." (tắt kênh: PLAYLIST_DEBUG_CHANNEL=off).
-  const dbgBySource = new Map();
-  for (const entry of withUrl) {
-    if (!entry.debug) continue;
-    const key = getSourceKey(entry.match) || entry?.match?.source || 'unknown';
-    const agg = dbgBySource.get(key) || { ok: 0, bad: 0, tags: new Map() };
-    if (entry.debug.ok) agg.ok += 1;
-    else { agg.bad += 1; agg.tags.set(entry.debug.tag, (agg.tags.get(entry.debug.tag) || 0) + 1); }
-    dbgBySource.set(key, agg);
-  }
-  if (dbgBySource.size) {
-    lines.push('# [debug] Phép thử chạy từ MÁY CHỦ TẠO PLAYLIST (đánh dấu (CI)); CDN gắn token theo IP có thể chặn máy chủ nhưng vẫn cho người xem. Tắt: PLAYLIST_DEBUG=off');
-    const showChannel = !['off', '0', 'false'].includes(String(process.env.PLAYLIST_DEBUG_CHANNEL ?? 'on').toLowerCase().trim());
-    for (const key of [...SOURCE_GROUP_ORDER.filter((k) => dbgBySource.has(k)), ...[...dbgBySource.keys()].filter((k) => !SOURCE_GROUP_ORDER.includes(k))]) {
-      const agg = dbgBySource.get(key);
-      const label = getSourceShortLabel(key);
-      const errs = [...agg.tags.entries()].sort((a, b) => b[1] - a[1]).map(([t, c]) => `${t}x${c}`).join(' ');
-      const notes = getDebugNotes(key);
-      lines.push(`# [debug] ${label}: ✅${agg.ok} ⚠️${agg.bad}${errs ? ` | lỗi: ${errs}` : ''}${notes.length ? ` | ghi chú: ${notes.join(' ; ')}` : ''}`);
-      if (showChannel) {
-        const verdict = agg.bad === 0 ? 'mọi link mở được' : agg.ok === 0 ? `TẤT CẢ ${agg.bad} link lỗi` : `${agg.bad}/${agg.ok + agg.bad} link lỗi`;
-        const short = `🔧 DEBUG ${label}: ${verdict}${errs ? ` ${errs}` : ''}${notes[0] ? ` | ${notes[0]}` : ''}`.slice(0, 150);
-        lines.push(`#EXTINF:-1 group-title="${label}" , ${short}`);
-        lines.push(`http://debug.invalid/${key}`);
-        lines.push('');
-      }
-    }
-    lines.push('');
-  }
-
   let lastDateStr = '';
   for (const entry of withUrl) {
     const { match, stream } = entry;
@@ -482,18 +451,9 @@ export function buildM3uPlaylist(entries = [], options = {}) {
     // đứng đầu sẽ bị đẩy xuống cuối danh sách, sau cả các trận ngày hôm sau.
     const time = formatKickoffHourFirst(match, { dateFirst: KICKOFF_DATE_FIRST }) || match?.timeFormatted || '';
     const title = getMatchTitle(match);
-    let streamer = stream.streamerName || stream.name || 'Server';
-    // FIX (27/10/2026): Phá Làng chỉ xuất 1 kênh/trận (PHALANG_MAX_SERVERS=1) -> bỏ đuôi "Server N"/"Server N-B"
-    // khỏi tên kênh; không còn tên BLV thì không ghi ngoặc trống.
-    if (getSourceKey(match) === 'phalang' && PHALANG_MAX_SERVERS_PER_MATCH === 1) {
-      streamer = String(streamer).replace(/\s*-?\s*Server\s*\d+(-B)?\s*$/i, '').trim();
-    }
-    const nameParts = [time, getStatusDot(match), getSportIcon(match), title, streamer ? `(${streamer})` : ''].filter(Boolean);
-    // DEBUG TRONG PLAYLIST (04/11/2026 — áp dụng mọi nguồn): gắn kết quả thử link vào tên kênh (xem utils/streamDebug.js).
-    // Lỗi -> "⚠️403(CI)" ...; mở được -> "✅" (tắt bằng PLAYLIST_DEBUG_OK_TAG=off); PLAYLIST_DEBUG=off tắt hẳn.
-    const dbg = entry.debug || null;
-    const dbgTag = dbg ? (dbg.ok ? (debugOkTagEnabled() ? '✅' : '') : dbg.tag) : '';
-    const displayName = [nameParts.join(' '), dbgTag].filter(Boolean).join(' ');
+    const streamer = stream.streamerName || stream.name || 'Server';
+    const nameParts = [time, getStatusDot(match), getSportIcon(match), title, `(${streamer})`].filter(Boolean);
+    const displayName = nameParts.join(' ');
 
     // Dòng phân cách khi sang ngày mới (giờ Việt Nam) — chỉ để dễ đọc
     // bằng mắt khi mở file .m3u dạng text, không ảnh hưởng player parse.
@@ -507,11 +467,6 @@ export function buildM3uPlaylist(entries = [], options = {}) {
     if (logo) attrs.push(`tvg-logo="${logo}"`);
     attrs.push(`group-title="${group}"`);
 
-    if (dbg) {
-      let host = '';
-      try { host = new URL(url).host; } catch { /* bỏ qua */ }
-      lines.push(`# [debug] ${getSourceKey(match)} | ${dbg.detail} | referer=${entry.iptvReferer || '(không gửi)'} | host=${host}`);
-    }
     lines.push(`${attrs.join(' ')} , ${displayName}`);
     // FIX 23/09/2026 (xem resolveIptvReferer() phía trên): referer đã được
     // DÒ THỬ THẬT và gắn sẵn vào entry.iptvReferer trong
@@ -527,9 +482,8 @@ export function buildM3uPlaylist(entries = [], options = {}) {
     // http-referrer chỉ ghi khi có Referer đã dò/chọn (không ép Referer sai
     // cho CDN không cần). Entry placeholder (trận chưa đá / chưa có link,
     // iptvReferer === undefined) không phải link phát -> không ghi.
-    const appStyleForEntry = useAppHeaderStyle;
     if (entry.iptvReferer !== undefined) {
-      if (appStyleForEntry || useProxyStyle) {
+      if (useAppHeaderStyle || useProxyStyle) {
         // 'app': header gắn thẳng vào URL bằng dấu "|" (xem đoạn build outUrl
         // bên dưới). 'proxy': KHÔNG cần header gì cả (server tự gắn), URL
         // cũng được viết lại hoàn toàn bên dưới. Cả 2 format đều KHÔNG ghi
@@ -540,23 +494,14 @@ export function buildM3uPlaylist(entries = [], options = {}) {
         lines.push(`#EXTVLCOPT:http-user-agent=${IPTV_HEADER_UA}`);
       }
     }
-    // FIX (22/11/2026 — SportlinkTV): link DASH (.mpd) có ClearKey "kid:key" cần khai báo DRM cho app IPTV
-    // (Kodi/OTT Navigator/TiviMate đọc #KODIPROP; VLC bỏ qua dòng lạ). Chỉ là thông tin phát, không phải debug.
-    if (stream?.clearKey || stream?.format === 'dash' || /\.mpd(\?|$)/i.test(url)) {
-      lines.push('#KODIPROP:inputstream.adaptive.manifest_type=mpd');
-      if (stream?.clearKey) {
-        lines.push('#KODIPROP:inputstream.adaptive.license_type=clearkey');
-        lines.push(`#KODIPROP:inputstream.adaptive.license_key=${stream.clearKey}`);
-      }
-    }
     let outUrl = url;
-    if (appStyleForEntry && entry.iptvReferer !== undefined) {
+    if (useAppHeaderStyle && entry.iptvReferer !== undefined) {
       const headerParts = [`User-Agent=${IPTV_HEADER_UA}`];
       if (entry.iptvReferer) headerParts.push(`Referer=${entry.iptvReferer}`);
       // FIX (29-30/09/2026): CDN của Phá Làng (pull.digitalcdn.net) và Giờ Vàng
       // (vcdn.cloud) cần thêm Origin như trình duyệt thật — chỉ gắn cho 2 nguồn
       // này để không ảnh hưởng các nguồn đang chạy tốt.
-      if (entry.iptvReferer && ['phalang', 'giovang'].includes(getSourceKey(match))) {
+      if (entry.iptvReferer && ['phalang', 'giovang', 'gavang'].includes(getSourceKey(match))) {
         try { headerParts.push(`Origin=${new URL(entry.iptvReferer).origin}`); } catch { /* referer không hợp lệ -> bỏ Origin */ }
       }
       outUrl = `${url}|${headerParts.join('&')}`;
@@ -575,28 +520,18 @@ export function buildM3uPlaylist(entries = [], options = {}) {
 
 // Số server tối đa xuất ra cho MỖI trận Phá Làng (xem FIX 27/10/2026 trong matchesToPlaylistEntries).
 // Đặt PHALANG_MAX_SERVERS=1 để quay về 1 trận = 1 kênh như trước.
-// FIX (15/11/2026): bóng đá giữ tới GIOVANG_FOOTBALL_MAX_SERVERS (mặc định 3) server để đổi khi server 1 lỗi; môn khác 1 link/trận như cũ.
-const GIOVANG_MAX_SERVERS_PER_MATCH = Math.max(1, Number(process.env.GIOVANG_MAX_SERVERS) || 1);
-const GIOVANG_FOOTBALL_MAX_SERVERS_PER_MATCH = Math.max(GIOVANG_MAX_SERVERS_PER_MATCH, Math.max(1, Number(process.env.GIOVANG_FOOTBALL_MAX_SERVERS) || 3));
-const PHALANG_MAX_SERVERS_PER_MATCH = Math.max(1, Number(process.env.PHALANG_MAX_SERVERS) || 1);
+const PHALANG_MAX_SERVERS_PER_MATCH = Math.max(1, Number(process.env.PHALANG_MAX_SERVERS) || 3);
+// Gà Vàng: mặc định 1 trận = 1 kênh (như trước). Đặt GAVANG_MAX_SERVERS=2..3 nếu muốn xuất thêm các
+// luồng BLV khác của cùng trận để đổi khi 1 luồng lỗi.
+const GAVANG_MAX_SERVERS_PER_MATCH = Math.max(1, Number(process.env.GAVANG_MAX_SERVERS) || 1);
+const MULTI_SERVER_LIMIT_BY_SOURCE = {
+  phalang: PHALANG_MAX_SERVERS_PER_MATCH,
+  gavang: GAVANG_MAX_SERVERS_PER_MATCH
+};
 
 // Bộ nhớ đệm kết quả nâng HLS + dò Referer (xem chú thích trong matchesToPlaylistEntries).
 const ENRICH_TTL_MS = Number(process.env.ENRICH_CACHE_TTL_MS) > 0 ? Number(process.env.ENRICH_CACHE_TTL_MS) : 90 * 1000;
 const enrichCache = new Map();
-
-// FIX (22/11/2026 — chỉ áp dụng cho SportlinkTV): nhãn cho trận CHƯA CÓ LINK trong playlist tĩnh.
-// Link của nguồn này chỉ có/mở được đúng giờ bóng lăn, nên thay vì "Chưa có link — chờ cập nhật" thì hiện
-// đếm ngược tới giờ đá (trước giờ) hoặc "Đang chờ link" (sau giờ đá) — trận vẫn nằm yên 1 chỗ trong playlist
-// và tự chuyển thành link phát được ở chu kỳ có link (số phút chỉ đổi mỗi lần playlist tạo lại, ~2 phút).
-function sportlinktvWaitLabel(match) {
-  const t = Number(match?.matchTimeTimestamp) || 0;
-  const diffMin = t ? Math.ceil((t - Date.now()) / 60000) : 0;
-  if (!t || diffMin <= 0) return '⏳ Đang chờ link';
-  if (diffMin < 60) return `⏳ Còn ${diffMin} phút`;
-  const h = Math.floor(diffMin / 60);
-  const m = String(diffMin % 60).padStart(2, '0');
-  return `⏳ Còn ${h}h${m}`;
-}
 
 /**
  * Flatten matches into playlist entries.
@@ -636,12 +571,7 @@ export async function matchesToPlaylistEntries(matches = [], { baseUrl = '' } = 
     // utils/streamQuality.js); bằng điểm thì vẫn lấy cái đầu tiên như cũ nên
     // nguồn không có nhãn chất lượng không bị đổi hành vi.
     const playableStreams = matchStreams.filter((s) => s?.m3u8Url || s?.flvUrl || s?.playUrl);
-    // FIX (22/11/2026 — SportlinkTV): có cả DASH lẫn HLS thì ƯU TIÊN DASH (theo yêu cầu); chỉ khi không có DASH mới dùng HLS.
-    // Nguồn khác giữ nguyên cách chọn theo nhãn chất lượng.
-    const dashOnlyForSportlink = getSourceKey(match) === 'sportlinktv'
-      ? playableStreams.filter((s) => s?.format === 'dash' || /\.mpd(\?|$)/i.test(s?.playUrl || s?.m3u8Url || ''))
-      : [];
-    const stream = pickBestStream(dashOnlyForSportlink.length ? dashOnlyForSportlink : playableStreams);
+    const stream = pickBestStream(playableStreams);
     if (stream) {
       // FIX (27/10/2026 — "các trận live Phá Làng lỗi không xem được"): Phá Làng trả nhiều server
       // (CDN) cho 1 trận mà ta KHÔNG thể biết trước server nào phát được trên máy người xem
@@ -650,14 +580,10 @@ export async function matchesToPlaylistEntries(matches = [], { baseUrl = '' } = 
       // khác nhau (mỗi server 1 kênh, tên "BLV - Server N") để người xem đổi sang server khác khi
       // 1 server lỗi. Link tốt nhất (theo nhãn chất lượng, bằng điểm thì giữ thứ tự gốc) đứng đầu.
       // Nguồn khác giữ nguyên hành vi cũ (1 trận = 1 kênh) để không sinh kênh trùng.
-      // FIX (03/11/2026 — "các trận bóng đá live Giờ Vàng không xem được"): Giờ Vàng cũng trả nhiều server/trận
-      // -> xuất tối đa GIOVANG_MAX_SERVERS kênh ("... (Giovang 1)", "(Giovang 2)"...) để đổi server khi 1 server hỏng.
-      const srcKey = getSourceKey(match);
-      const chosen = (srcKey === 'phalang' && playableStreams.length > 1)
-        ? [stream, ...playableStreams.filter((s) => s !== stream)].slice(0, PHALANG_MAX_SERVERS_PER_MATCH)
-        : (srcKey === 'giovang' && playableStreams.length > 1)
-          ? [stream, ...playableStreams.filter((s) => s !== stream)].slice(0, /basket|volley|badminton|tennis|f1|motor/i.test(`${match?.sport || ''}`) ? GIOVANG_MAX_SERVERS_PER_MATCH : GIOVANG_FOOTBALL_MAX_SERVERS_PER_MATCH)
-          : [stream];
+      const multiLimit = MULTI_SERVER_LIMIT_BY_SOURCE[getSourceKey(match)] || 1;
+      const chosen = (multiLimit > 1 && playableStreams.length > 1)
+        ? [stream, ...playableStreams.filter((s) => s !== stream)].slice(0, multiLimit)
+        : [stream];
       for (const chosenStream of chosen) {
         const entry = { match, stream: chosenStream };
         entries.push(entry);
@@ -686,11 +612,6 @@ export async function matchesToPlaylistEntries(matches = [], { baseUrl = '' } = 
     // tra cứu) làm giá trị hiển thị/tham khảo, KHÔNG phải link phát —
     // player mở sẽ báo lỗi/không phát được cho tới khi có link thật, đúng
     // như đã thống nhất.
-    // FIX (03/11/2026): Giờ Vàng — trận live mà mọi link đã chết (404) và chạy playlist tĩnh (không baseUrl):
-    // KHÔNG ghi dòng "Chưa có link — chờ cập nhật" trỏ về trang web (player báo lỗi). Bỏ hẳn trận này,
-    // lần quét kế tiếp (~2 phút) có link thật thì tự xuất hiện lại.
-    if (source === 'giovang' && isLiveNoStream && !baseUrl) continue;
-
     const fallbackUrl = match?.stream?.liveUrl || '';
     const params = new URLSearchParams({
       source,
@@ -714,7 +635,7 @@ export async function matchesToPlaylistEntries(matches = [], { baseUrl = '' } = 
         m3u8Url: resolverUrl,
         streamerName: baseUrl
           ? (isLiveNoStream ? 'Đang tải link...' : formatUpcomingBadge(match))
-          : (source === 'sportlinktv' ? sportlinktvWaitLabel(match) : 'Chưa có link — chờ cập nhật')
+          : 'Chưa có link — chờ cập nhật'
       }
     });
   }
@@ -765,13 +686,8 @@ export async function matchesToPlaylistEntries(matches = [], { baseUrl = '' } = 
         // đúng giá trị tự dò cũ. Phải kiểm tra override TRƯỚC, cho MỌI nguồn, để
         // người dùng luôn ép được 1 Referer cụ thể bất kể service có tự dò được
         // hay không.
-        // FIX (27/10/2026): bản dự phòng `noReferer` (Phá Làng, xem buildLinkObjects()) phải THẬT SỰ không
-        // gửi Referer/Origin -> bỏ qua cả override env lẫn dò Referer; iptvReferer = null (khác undefined
-        // nên vẫn ghi User-Agent, không ghi Referer/Origin).
-        const overrideReferer = entry.stream?.noReferer ? null : getOverrideReferer(sourceKey);
-        entry.iptvReferer = entry.stream?.noReferer
-          ? null
-          : overrideReferer
+        const overrideReferer = getOverrideReferer(sourceKey);
+        entry.iptvReferer = overrideReferer
           ? overrideReferer
           : entry.stream?.referer
             ? entry.stream.referer
@@ -779,15 +695,7 @@ export async function matchesToPlaylistEntries(matches = [], { baseUrl = '' } = 
               ? await resolveIptvReferer(finalUrl, sourceKey)
               : null;
 
-        // DEBUG: thử mở đúng link + Referer sẽ ghi ra file (xem utils/streamDebug.js). Không bao giờ ném lỗi.
-        let debug = null;
-        try {
-          if (finalUrl && isDebugEnabledFor(sourceKey)) {
-            debug = await probeStreamForDebug(finalUrl, { referer: entry.iptvReferer || '' });
-          }
-        } catch { debug = null; }
-
-        return { stream: entry.stream, iptvReferer: entry.iptvReferer, debug };
+        return { stream: entry.stream, iptvReferer: entry.iptvReferer };
       })();
       cached = { at: now, promise };
       enrichCache.set(cacheKey, cached);
@@ -799,7 +707,6 @@ export async function matchesToPlaylistEntries(matches = [], { baseUrl = '' } = 
     const result = await cached.promise;
     entry.stream = { ...result.stream };
     entry.iptvReferer = result.iptvReferer;
-    entry.debug = result.debug || null;
   });
 
   return entries;
