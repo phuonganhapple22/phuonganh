@@ -39,6 +39,12 @@ const client = createHttpClient(
 // Đổi host API bằng biến GAVANG_API_BASE nếu nguồn đổi.
 const GAVANG_API_BASE = String(process.env.GAVANG_API_BASE || 'https://seo.alpro-api-service.com').trim().replace(/\/+$/, '');
 const GAVANG_UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
+// FIX (30/11/2026): phản hồi THẬT của match-streams KHÔNG chứa link, chỉ có streamId, vd:
+//   {"sources":[{"kind":"streamer","name":"...","weight":1,"protocol":"hls","streamId":"69a1...","suffix":"","logo":"...","topicId":"<uuid>_<streamId>"}]}
+// Link phát do trình duyệt tự ghép (bắt DevTools): https://playback.livetl005.com/live/<streamId>.m3u8 (và .flv).
+// Host CDN đổi thì đặt biến GAVANG_PLAYBACK_BASE (vd https://playback.livetl005.com), không cần sửa code.
+const GAVANG_PLAYBACK_BASE = String(process.env.GAVANG_PLAYBACK_BASE || 'https://playback.livetl005.com').trim().replace(/\/+$/, '');
+
 const GAVANG_DEBUG = String(process.env.GAVANG_DEBUG || '').toLowerCase() === 'on';
 
 function apiHeaders() {
@@ -94,6 +100,22 @@ function extractStreamsFromJson(root) {
     for (const [k, v] of Object.entries(node)) {
       if (typeof v === 'string' && isStreamUrl(v)) urls.push({ key: k, url: normalizeUrlString(v) });
     }
+    const sid = typeof node.streamId === 'string' ? node.streamId.trim() : '';
+    if (!urls.length && /^[A-Za-z0-9_-]{8,64}$/.test(sid)) {
+      const base = `${GAVANG_PLAYBACK_BASE}/live/${sid}${typeof node.suffix === 'string' ? node.suffix : ''}`;
+      if (!seen.has(`${base}.m3u8`)) {
+        seen.add(`${base}.m3u8`);
+        out.push({
+          name: pickStr(node, ['name', 'streamer_name', 'nickname', 'title']) || '',
+          avatar: pickStr(node, ['logo', 'avatar', 'image']),
+          id: sid,
+          cdn: '',
+          weight: Number(node.weight) || 0,
+          hls: `${base}.m3u8`,
+          flv: `${base}.flv`
+        });
+      }
+    }
     if (urls.length) {
       const hls = urls.find((u) => /\.m3u8(\?|$)/i.test(u.url))?.url || '';
       const flv = urls.find((u) => /\.flv(\?|$)/i.test(u.url))?.url || '';
@@ -114,7 +136,7 @@ function extractStreamsFromJson(root) {
     for (const v of Object.values(node)) if (v && typeof v === 'object') walk(v, depth + 1);
   };
   walk(root, 0);
-  return out;
+  return out.map((x, i) => ({ x, i })).sort((a, b) => (b.x.weight || 0) - (a.x.weight || 0) || a.i - b.i).map(({ x }) => x);
 }
 
 /** Quét chuỗi (HTML/JSON dạng text) tìm link .m3u8/.flv — có xử lý thoát \/ và %3A%2F%2F. */
