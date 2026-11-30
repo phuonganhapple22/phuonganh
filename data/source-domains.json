@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-11-29T18:43:55.875Z",
+  "updatedAt": "2026-11-30T00:18:11.827Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.baby",
@@ -38,7 +38,7 @@
       "from": "SOURCE_DOMAINS"
     },
     "xoilac": {
-      "url": "https://xoilacvch.tv",
+      "url": "https://xoilac365xd.cc",
       "envVar": "XOILAC_DOMAIN",
       "role": "site",
       "status": "moved",
@@ -1326,6 +1326,13 @@
       "from": "https://gavang1.org",
       "to": "https://gavangnyc.com",
       "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn)"
+    },
+    {
+      "at": "2026-11-30T00:18:11.827Z",
+      "source": "xoilac",
+      "from": "https://xoilacvch.tv",
+      "to": "https://xoilac365xd.cc",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
     }
   ]
 }
