@@ -55,6 +55,8 @@ import { execSync, execFileSync } from 'child_process';
 import { buildAggregatedMatches } from '@/src/services/playlistBuilder.service';
 import { filterBySportTab, filterBySource, getSourceKey, getSourceLabel, SOURCE_GROUP_ORDER, streamsFromMatchCard } from '@/src/utils/playerGet';
 import { matchesToPlaylistEntries, buildM3uPlaylist } from '@/src/utils/m3uPlaylist';
+import { captureJsonViaBrowser } from '@/src/utils/browserFetch';
+import { scheduleDiagnostics, flushDiagnostics } from './source-diagnostics.mjs';
 
 // FIX (20/09/2026 — "OUTPUT_DIR sai đường dẫn sau khi bundle"): trước đây
 // dùng path.dirname(fileURLToPath(import.meta.url)) để tự dò thư mục chứa
@@ -485,6 +487,7 @@ function logSourceSummary(matches) {
       let links = 0;
       try { links = (streamsFromMatchCard(match) || []).length; } catch { links = 0; }
       if (links > 0) st.liveLink += 1;
+      else if (!st.sampleUrl) st.sampleUrl = match?.detailUrl || match?.liveUrl || ''; // trang trận mẫu thiếu link — chỉ để chẩn đoán (scripts/source-diagnostics.mjs)
     } else if (!match?.status?.isFinished) {
       st.upcoming += 1;
     }
@@ -552,6 +555,10 @@ function logSourceSummary(matches) {
       console.warn('[generate-playlists] Không ghi được GITHUB_STEP_SUMMARY:', err.message);
     }
   }
+
+  // Nguồn ra 0 trận / có live nhưng 0 link: tự thăm dò và ghi gói chẩn đoán vào log + Step Summary (chạy NỀN, có cooldown + hạn mức,
+  // không ghi gì vào repo/.m3u — xem scripts/source-diagnostics.mjs). Tắt: SOURCE_DIAG=off.
+  scheduleDiagnostics(rows, { captureJsonViaBrowser });
 }
 
 // FIX (22/09/2026 — "all.m3u không tự đổi theo cron 2 phút/lần"): nguyên
@@ -877,10 +884,12 @@ async function main() {
         break;
       }
     }
+    await flushDiagnostics(); // chờ gói chẩn đoán chạy nền (nếu có) ghi xong trước khi thoát
     process.exit(0); // luôn thoát 0 — job "hết giờ" theo kế hoạch không phải là lỗi.
   }
 
   const ok = await runCycle();
+  await flushDiagnostics();
   process.exit(ok ? 0 : 1);
 }
 

@@ -1,7 +1,7 @@
 import { createHttpClient } from '@/src/utils/httpClient';
 import { isStaleLiveMatch } from '@/src/utils/playerGet';
 import { filterMinorLeagues } from '@/src/utils/leagueFilter';
-import { fetchPageGlobal, captureM3u8ViaBrowser } from '@/src/utils/browserFetch';
+import { fetchPageGlobal, captureM3u8ViaBrowser, captureJsonViaBrowser } from '@/src/utils/browserFetch';
 
 // Nguồn Xôi Chè TV (xoiche.live — canonical hiện tại: xoiche1.live).
 // Site là Nuxt 3 (SSR). Toàn bộ dữ liệu trang chủ nằm trong
@@ -93,14 +93,77 @@ function decodeNuxtData(arr) {
   return res(0);
 }
 
-/** Lấy mảng rawMatches từ chuỗi JSON của <script id="__NUXT_DATA__">. */
+// FIX (02/12/2026 — "không lấy được trận nào — rawMatches rỗng"): trình duyệt đọc được __NUXT_DATA__ nhưng bản cũ chỉ tìm đúng
+// data['home-initial-data'].rawMatches rồi lọc theo field `commentator_streams`/`commentators`; site đổi tên key/cấu trúc là ra rỗng.
+// Giờ: (1) thử đúng đường dẫn cũ, (2) không có thì QUÉT toàn bộ dữ liệu giải mã để tìm mảng "trông như danh sách trận"
+// (có id/slug + status + tên đội), (3) nhận trận có BLV theo bất kỳ field nào có chữ commentator/stream/blv; nếu danh sách có trận
+// nhưng không trận nào có field BLV thì vẫn giữ các trận LIVE để bước sau tự lấy link từ trang trận. Lý do rỗng được ghi vào lastParseNote.
+let lastParseNote = '';
+
+function looksLikeMatch(o) {
+  return !!o && typeof o === 'object' && !Array.isArray(o)
+    && (o.slug || o.id) && (o.status || o.match_status)
+    && (o.home_team_name || o.home_team || o.home || o.teams || o.away_team_name);
+}
+
+function findMatchArrays(root) {
+  const out = [];
+  const seen = new Set();
+  const walk = (v, path, depth) => {
+    if (!v || typeof v !== 'object' || depth > 8 || seen.has(v)) return;
+    seen.add(v);
+    if (Array.isArray(v)) {
+      const matches = v.filter(looksLikeMatch);
+      if (matches.length && matches.length >= Math.ceil(v.length / 2)) { out.push({ path, list: matches }); return; }
+      v.slice(0, 50).forEach((x, i) => walk(x, `${path}[${i}]`, depth + 1));
+      return;
+    }
+    for (const [k, x] of Object.entries(v)) walk(x, path ? `${path}.${k}` : k, depth + 1);
+  };
+  walk(root, '', 0);
+  return out;
+}
+
+function hasStreamsField(r) {
+  if (!r || typeof r !== 'object') return false;
+  return Object.entries(r).some(([k, v]) => {
+    if (!/(commentator|stream|blv)/i.test(k) || /(backup|rtmp|push|publish|ingest)/i.test(k)) return false;
+    if (Array.isArray(v)) return v.length > 0;
+    if (v && typeof v === 'object') return Object.keys(v).length > 0;
+    return typeof v === 'string' && v.length > 3;
+  });
+}
+
+/** Lấy mảng trận thô từ chuỗi JSON của <script id="__NUXT_DATA__">. */
 function parseNuxtPayload(jsonText) {
   const arr = JSON.parse(jsonText);
   const root = decodeNuxtData(arr);
   const home = root?.data?.['home-initial-data'];
-  const list = home?.rawMatches || home?.fetchedMatches || [];
-  // Chỉ giữ trận có BLV (trận không có BLV thì không có link phát).
-  return Array.isArray(list) ? list.filter((r) => (r?.commentator_streams?.length || 0) > 0 || (r?.commentators?.length || 0) > 0) : [];
+  let list = home?.rawMatches || home?.fetchedMatches || [];
+  let via = 'home-initial-data';
+  if (!Array.isArray(list) || !list.length) {
+    const cands = findMatchArrays(root).sort((a, b) => b.list.length - a.list.length);
+    if (cands.length) { list = cands[0].list; via = cands[0].path || '(gốc)'; } else list = [];
+  }
+  const withBlv = list.filter(hasStreamsField);
+  let note = `${via}: ${list.length} trận, ${withBlv.length} có BLV`;
+  if (!list.length) {
+    // Từ 02/12/2026 payload SSR KHÔNG có mục `data` (chỉ có state/once/_errors...) -> danh sách trận do trình duyệt tải sau bằng API.
+    const hasData = !!(root && typeof root === 'object' && root.data && typeof root.data === 'object');
+    const rootKeys = root && typeof root === 'object' ? Object.keys(root).slice(0, 12).join(',') : typeof root;
+    note += hasData
+      ? ` | keys data: [${Object.keys(root.data).slice(0, 12).join(',')}] | home-initial-data: ${home && typeof home === 'object' ? `keys [${Object.keys(home).slice(0, 12).join(',')}]` : String(home)}`
+      : ` | payload SSR không có mục data (keys gốc: [${rootKeys}], dài ${String(jsonText).length}) -> danh sách trận tải sau bằng API`;
+  }
+  lastParseNote = note;
+  if (withBlv.length) return withBlv;
+  // Không trận nào có field BLV: giữ trận đang LIVE để bước sau thử lấy link từ trang trận.
+  const live = list.filter((r) => /live/i.test(String(r?.status || r?.match_status || '')));
+  if (list.length) {
+    lastParseNote += ` | keys trận mẫu: [${Object.keys(list[0]).slice(0, 40).join(',')}] | giữ ${live.length} trận live`;
+    live.forEach((r) => { r.__noBlvField = true; });
+  }
+  return live;
 }
 
 function extractPayloadFromHtml(html) {
@@ -577,7 +640,7 @@ async function resolveOne(base, r, state) {
 async function resolveMissingLinks(rawList, base) {
   for (const r of rawList) { if (String(r?.status || '').toLowerCase() === 'live' && !pickStreams(r, base, { ignoreLiveFlag: true }).length) applyResolvedPatch(r); }
   const need = rawList.filter((r) => String(r?.status || '').toLowerCase() === 'live'
-    && hasBlv(r) && !pickStreams(r, base, { ignoreLiveFlag: true }).length && !(resolvedLinks.get(String(r.id))?.ok));
+    && (hasBlv(r) || r.__noBlvField) && !pickStreams(r, base, { ignoreLiveFlag: true }).length && !(resolvedLinks.get(String(r.id))?.ok));
   if (!need.length) return;
   diagLogged = 0;
   const state = { deadline: Date.now() + RESOLVE_BUDGET_MS, browserLeft: BROWSER_MAX };
@@ -591,6 +654,111 @@ async function resolveMissingLinks(rawList, base) {
     }
   };
   await Promise.all([worker(), worker()]);
+}
+
+// FIX (02/12/2026, có HTML thật): server KHÔNG còn nhúng danh sách trận vào __NUXT_DATA__ — `home-initial-data` = null, payload chỉ ~660 ký tự,
+// `$shome-swr-snapshot`/`$sglobal_match_cache` rỗng: danh sách trận do trình duyệt tải SAU bằng API (window.__NUXT__.config.public.apiBase = "/api").
+// HTML chỉ còn 14 thẻ "TRẬN ĐẤU TÂM ĐIỂM" (a.match-card-item). Nên khi trang chủ không có trận, thử lần lượt:
+//   1) API lịch /api/matches/?date= bằng axios (hôm nay + hôm qua);
+//   2) trình duyệt thật: mở trang, GOM mọi JSON mà trang tự gọi có dạng "danh sách trận" (không phụ thuộc đường dẫn API) + gọi
+//      fetch() trong trang tới /api/matches/?date=... (qua được WAF chặn axios). Tắt bằng XOICHE_BROWSER=0;
+//   3) (chỉ khi có HTML) đọc các thẻ "Tâm điểm" trong HTML — chỉ vài trận, trận LIVE sẽ lấy link từ trang trận.
+function pickRawWithBlv(list) {
+  const uniq = [];
+  const seen = new Set();
+  for (const r of list) { const k = String(r?.id ?? r?.slug); if (!seen.has(k)) { seen.add(k); uniq.push(r); } }
+  const withBlv = uniq.filter(hasStreamsField);
+  if (withBlv.length) return withBlv;
+  const live = uniq.filter((r) => /live/i.test(String(r?.status || r?.match_status || '')));
+  live.forEach((r) => { r.__noBlvField = true; });
+  return live;
+}
+
+async function fetchRawViaBrowserCapture(base) {
+  const collected = [];
+  const predicate = (body, url) => {
+    const cands = findMatchArrays(body);
+    if (cands.length) collected.push({ url, n: cands.reduce((t, c) => t + c.list.length, 0), list: cands.flatMap((c) => c.list) });
+    return false; // luôn false để gom HẾT các JSON dạng danh sách trận, không dừng ở cái đầu tiên
+  };
+  const pageFetchUrls = [];
+  for (const d of [vnDate(0), vnDate(-1)]) {
+    for (const pg of d === vnDate(0) ? [1, 2, 3] : [1]) pageFetchUrls.push(`${base}/api/matches/?date=${d}${pg > 1 ? `&page=${pg}` : ''}`);
+  }
+  const { seen, title, navStatus } = await captureJsonViaBrowser(`${base}/`, predicate, { timeoutMs: 45000, captureWaitMs: 9000, pageFetchUrls });
+  const raw = pickRawWithBlv(collected.flatMap((c) => c.list));
+  const apis = [...new Set(collected.map((c) => `${c.n} trận ← ${c.url.replace(base, '').slice(0, 90)}`))].slice(0, 5).join(' ; ');
+  const note = `trình duyệt bắt ${collected.length} JSON dạng trận (${apis || 'không có'}) -> ${raw.length} trận có BLV/live; HTTP ${navStatus}, title "${title}"; request thấy: ${(seen || []).slice(0, 6).join(' | ') || 'không'}`;
+  return { raw, note };
+}
+
+/** Đọc các thẻ "TRẬN ĐẤU TÂM ĐIỂM" (a.match-card-item) trong HTML trang chủ -> raw tối thiểu. */
+function parseFeaturedCards(html) {
+  const out = [];
+  const seen = new Set();
+  const re = /<a href="(\/truc-tiep\/[^"]+)" class="match-card-item[^"]*"[^>]*>([\s\S]*?)<\/a>/g;
+  let m;
+  while ((m = re.exec(String(html || ''))) !== null) {
+    const [pathPart, query = ''] = m[1].replace('/truc-tiep/', '').split('?');
+    const slug = pathPart.replace(/\/+$/, '');
+    const id = (slug.match(/-(\d+)$/) || [])[1];
+    if (!id || seen.has(id)) continue;
+    const nodes = [...m[2].matchAll(/>([^<>]+)</g)].map((x) => x[1].replace(/&amp;/g, '&').trim()).filter(Boolean);
+    const vs = nodes.findIndex((t) => /^vs$/i.test(t));
+    if (vs < 2 || !nodes[vs + 1]) continue;
+    const time = nodes.find((t) => /^\d{1,2}:\d{2}$/.test(t)) || '00:00';
+    const dm = nodes.find((t) => /^\d{1,2}-\d{1,2}$/.test(t)) || '';
+    const year = (slug.match(/-(\d{4})-\d+$/) || [])[1] || String(new Date().getFullYear());
+    const [dd, mo] = dm.split('-');
+    const statusText = nodes.find((t) => /(sắp diễn ra|đang|live|kết thúc|hoãn)/i.test(t)) || '';
+    const status = /kết thúc/i.test(statusText) ? 'finished' : (/(đang|live)/i.test(statusText) ? 'live' : 'scheduled');
+    const blvText = nodes.find((t) => /^BLV\s/i.test(t)) || '';
+    const blvSlug = (query.match(/(?:^|&)blv=([^&]+)/) || [])[1] || '';
+    seen.add(id);
+    out.push({
+      id,
+      slug,
+      status,
+      start_time: dd && mo ? `${year}-${String(mo).padStart(2, '0')}-${String(dd).padStart(2, '0')}T${time.padStart(5, '0')}:00+07:00` : null,
+      tournament_name: nodes[vs - 2] || '',
+      home_team_name: nodes[vs - 1],
+      away_team_name: nodes[vs + 1],
+      sport_slug: 'football',
+      commentator_streams: [{ stream_url: '', is_live: false, commentator: { name: blvText.replace(/^BLV\s+/i, ''), slug: blvSlug } }],
+      __fromCards: true
+    });
+  }
+  return out;
+}
+
+/** Dự phòng khi danh sách trên trang chủ rỗng (xem chú thích FIX 02/12/2026 phía trên). */
+async function withApiFallback(base, raw) {
+  if (raw && raw.length) return raw;
+  try {
+    const lists = await Promise.all([vnDate(0), vnDate(-1)].map((date) => fetchDayRaw(base, date)));
+    const merged = pickRawWithBlv(lists.flat());
+    if (merged.length) {
+      lastParseNote += ` | dự phòng API lịch (axios): ${merged.length} trận`;
+      console.warn(`[xoiche] trang chủ không có trận -> dùng API lịch hôm nay/hôm qua (axios): ${merged.length} trận có BLV`);
+      return merged;
+    }
+    lastParseNote += ' | API lịch (axios) không ra trận';
+  } catch (error) {
+    lastParseNote += ` | API lịch (axios) lỗi: ${error.message}`;
+  }
+  if (process.env.XOICHE_BROWSER !== '0') {
+    try {
+      const { raw: viaBrowser, note } = await fetchRawViaBrowserCapture(base);
+      lastParseNote += ` | ${note}`;
+      if (viaBrowser.length) {
+        console.warn(`[xoiche] dùng JSON bắt bằng trình duyệt: ${viaBrowser.length} trận (${note.slice(0, 200)})`);
+        return viaBrowser;
+      }
+    } catch (error) {
+      lastParseNote += ` | bắt JSON bằng trình duyệt lỗi: ${error.message}`;
+    }
+  }
+  return raw || [];
 }
 
 let preferredBase = '';
@@ -623,6 +791,7 @@ class XoicheService {
 
   async _fetchUncached() {
     let lastError = null;
+    const allErrors = [];
     const bases = preferredBase ? [preferredBase, ...XOICHE_BASES.filter((b) => b !== preferredBase)] : XOICHE_BASES;
     // Lượt 1: axios (nhanh).
     for (const base of bases) {
@@ -630,8 +799,15 @@ class XoicheService {
         const { data: html } = await client.get(`${base}/`);
         const payload = extractPayloadFromHtml(html);
         if (!payload) throw new Error('không có __NUXT_DATA__');
-        const raw = parseNuxtPayload(payload);
-        if (!raw.length) throw new Error('rawMatches rỗng');
+        let raw = await withApiFallback(base, parseNuxtPayload(payload));
+        if (!raw.length) {
+          raw = parseFeaturedCards(html);
+          if (raw.length) {
+            lastParseNote += ` | chỉ đọc được ${raw.length} thẻ Tâm điểm trong HTML`;
+            console.warn(`[xoiche] ${base}: chỉ còn ${raw.length} thẻ "Tâm điểm" trong HTML (danh sách đầy đủ do API tải sau) — ${lastParseNote.slice(0, 300)}`);
+          }
+        }
+        if (!raw.length) throw new Error(`rawMatches rỗng (${lastParseNote})`);
         preferredBase = base;
         const extra = await fetchScheduleRaw(base);
         console.log(`[xoiche] OK ${base} (axios): ${raw.length} trận trang chủ + ${extra.length} trận lịch các ngày sau`);
@@ -640,6 +816,7 @@ class XoicheService {
         return buildMatches(merged, base);
       } catch (error) {
         lastError = error;
+        allErrors.push(`${base} (axios): ${error.message}`);
         console.error(`[xoiche] ${base} lỗi: ${error.message}`);
       }
     }
@@ -648,8 +825,8 @@ class XoicheService {
       for (const base of bases) {
         try {
           console.warn(`[xoiche] axios lỗi -> thử trình duyệt thật cho ${base}`);
-          const raw = await fetchRawMatchesViaBrowser(base);
-          if (!raw.length) throw new Error('rawMatches rỗng');
+          const raw = await withApiFallback(base, await fetchRawMatchesViaBrowser(base));
+          if (!raw.length) throw new Error(`rawMatches rỗng (${lastParseNote})`);
           preferredBase = base;
           const extra = await fetchScheduleRaw(base);
           const merged = mergeRaw(raw, extra);
@@ -657,10 +834,12 @@ class XoicheService {
           return buildMatches(merged, base);
         } catch (error) {
           lastError = error;
+          allErrors.push(`${base} (trình duyệt): ${error.message}`);
           console.error(`[xoiche] trình duyệt ${base} lỗi: ${error.message}`);
         }
       }
     }
+    if (allErrors.length > 1) throw new Error(allErrors.join(' || '));
     throw lastError || new Error('không có domain Xôi Chè nào dùng được');
   }
 
