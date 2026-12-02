@@ -546,14 +546,15 @@ async function fetchFirstRequestHeaders(url, matchUrl, opts = {}) {
  *
  * @param {string} url trang để mở
  * @param {(body:any, url:string)=>boolean} predicate nhận ra JSON cần lấy
- * @param {{ timeoutMs?: number, captureWaitMs?: number, pageFetchUrls?: string[], browser?: any }} [opts]
+ * @param {{ timeoutMs?: number, captureWaitMs?: number, pageFetchUrls?: string[], pageFetchHeaders?: Record<string,string>, pageFetchCredentials?: 'omit'|'same-origin'|'include', captureWs?: boolean, browser?: any }} [opts]
+ *   pageFetchHeaders: header thêm cho fetch trong trang (vd X-Site của Xôi Chè); pageFetchCredentials: mặc định 'omit'; captureWs: bắt cả frame WebSocket JSON
  *   captureWaitMs: chờ tối đa bao lâu cho trang tự gọi API trước khi chuyển sang pageFetchUrls (mặc định 12000)
  * @returns {Promise<{ found: {url:string, body:any}|null, seen: string[], navStatus: number, title: string }>}
  *   seen: các request fetch/XHR trang đã gọi (để chẩn đoán khi không bắt được); title: tiêu đề trang
  *   (vd "Just a moment..." = đang bị Cloudflare chặn)
  */
 async function captureJsonViaBrowser(url, predicate, opts = {}) {
-  const { timeoutMs = 40000, captureWaitMs = 12000, pageFetchUrls = [] } = opts;
+  const { timeoutMs = 40000, captureWaitMs = 12000, pageFetchUrls = [], pageFetchHeaders = null, pageFetchCredentials = 'omit', captureWs = false } = opts;
   const browser = opts.browser || (await getBrowser());
   const page = await browser.newPage();
   const seen = [];
@@ -576,6 +577,35 @@ async function captureJsonViaBrowser(url, predicate, opts = {}) {
       }
     });
 
+    // WebSocket (tùy chọn): nhiều site đẩy danh sách/trạng thái trận qua WS (vd wss://.../ws/live/football/) — listener 'response' không thấy.
+    // Mỗi frame JSON nhận được coi như 1 phản hồi JSON (url dạng "ws:wss://...") và đi qua predicate như bình thường.
+    if (captureWs) {
+      try {
+        const cdp = typeof page.createCDPSession === 'function' ? await page.createCDPSession() : await page.target().createCDPSession();
+        await cdp.send('Network.enable');
+        const wsUrls = new Map();
+        cdp.on('Network.webSocketCreated', ({ requestId, url: wsUrl }) => {
+          wsUrls.set(requestId, wsUrl);
+          seen.push(`ws ${String(wsUrl).slice(0, 140)}`);
+        });
+        cdp.on('Network.webSocketFrameReceived', ({ requestId, response }) => {
+          try {
+            if (found) return;
+            const data = response?.payloadData;
+            if (typeof data !== 'string' || data.length < 2 || data.length > 2_000_000) return;
+            let body;
+            try { body = JSON.parse(data); } catch { return; }
+            const u = `ws:${wsUrls.get(requestId) || ''}`;
+            if (predicate(body, u)) found = { url: u, body };
+          } catch {
+            // frame không xử lý được — bỏ qua
+          }
+        });
+      } catch (e) {
+        seen.push(`không bật được bắt WebSocket: ${String(e?.message || e).slice(0, 80)}`);
+      }
+    }
+
     const startedAt = Date.now();
     try {
       const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
@@ -589,85 +619,14 @@ async function captureJsonViaBrowser(url, predicate, opts = {}) {
     if (!found && pageFetchUrls.length) {
       for (const target of pageFetchUrls) {
         try {
-          const r = await page.evaluate(async (t) => {
-            const res = await fetch(t, { credentials: 'omit', headers: { Accept: 'application/json' } });
+          const r = await page.evaluate(async (t, extraHeaders, creds) => {
+            const res = await fetch(t, { credentials: creds, headers: { Accept: 'application/json', ...(extraHeaders || {}) } });
             return { status: res.status, text: await res.text() };
-          }, target);
+          }, target, pageFetchHeaders, pageFetchCredentials);
           seen.push(`${r.status} (fetch trong trang) ${String(target).slice(0, 140)}`);
           let body;
           try { body = JSON.parse(r.text); } catch { continue; }
           if (predicate(body, target)) { found = { url: target, body }; break; }
-        } catch (e) {
-          seen.push(`lỗi fetch trong trang ${String(target).slice(0, 100)}: ${String(e?.message || e).slice(0, 80)}`);
-        }
-      }
-    }
-    const title = await page.title().catch(() => '');
-    return { found, seen, navStatus, title };
-  } finally {
-    await page.close().catch(() => {});
-  }
-}
-
-/**
- * (26/11/2026 — Khán Đài/NemBienTV) Giống captureJsonViaBrowser nhưng GOM TẤT CẢ response JSON khớp predicate
- * (không dừng ở cái đầu tiên): trang có nhiều tab (Trực tiếp / Hôm nay / Ngày mai...) thường gọi mỗi tab 1 API riêng.
- * Dừng khi hết `timeoutMs`/`captureWaitMs`, hoặc khi đã có >=1 kết quả và `settleMs` ms liền không có thêm cái mới.
- * Nếu trang không tự gọi, thử fetch() NGAY TRONG TRANG tới các URL `pageFetchUrls` (cùng Origin/cookie/TLS Chrome thật).
- *
- * @returns {Promise<{ found: {url:string, body:any}[], seen: string[], navStatus: number, title: string }>}
- */
-async function captureAllJsonViaBrowser(url, predicate, opts = {}) {
-  const { timeoutMs = 40000, captureWaitMs = 15000, settleMs = 4000, pageFetchUrls = [] } = opts;
-  const browser = opts.browser || (await getBrowser());
-  const page = await browser.newPage();
-  const seen = [];
-  const found = [];
-  let lastFoundAt = 0;
-  let navStatus = 0;
-  const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
-  try {
-    page.on('response', async (response) => {
-      try {
-        const type = response.request().resourceType();
-        if (type !== 'xhr' && type !== 'fetch') return;
-        const u = response.url();
-        seen.push(`${response.status()} ${u.slice(0, 140)}`);
-        let body;
-        try { body = JSON.parse(await response.text()); } catch { return; }
-        if (predicate(body, u)) {
-          found.push({ url: u, body });
-          lastFoundAt = Date.now();
-        }
-      } catch {
-        // response không đọc được — bỏ qua
-      }
-    });
-
-    const startedAt = Date.now();
-    try {
-      const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs });
-      navStatus = resp?.status() || 0;
-    } catch {
-      // goto lỗi/timeout (hay gặp khi Cloudflare tự chuyển trang) — vẫn chờ API bên dưới
-    }
-    const captureDeadline = Math.min(startedAt + timeoutMs, Date.now() + captureWaitMs);
-    while (Date.now() < captureDeadline) {
-      if (found.length && Date.now() - lastFoundAt >= settleMs) break;
-      await sleepMs(400);
-    }
-
-    if (!found.length && pageFetchUrls.length) {
-      for (const target of pageFetchUrls) {
-        try {
-          const r = await page.evaluate(async (t) => {
-            const res = await fetch(t, { credentials: 'omit', headers: { Accept: 'application/json' } });
-            return { status: res.status, text: await res.text() };
-          }, target);
-          seen.push(`${r.status} (fetch trong trang) ${String(target).slice(0, 140)}`);
-          let body;
-          try { body = JSON.parse(r.text); } catch { continue; }
-          if (predicate(body, target)) { found.push({ url: target, body }); break; }
         } catch (e) {
           seen.push(`lỗi fetch trong trang ${String(target).slice(0, 100)}: ${String(e?.message || e).slice(0, 80)}`);
         }
@@ -768,7 +727,6 @@ async function captureM3u8ViaBrowser(url, opts = {}) {
 module.exports = {
   captureM3u8ViaBrowser,
   captureJsonViaBrowser,
-  captureAllJsonViaBrowser,
   fetchRenderedHtml,
   fetchApiViaBrowser,
   fetchPageGlobal,

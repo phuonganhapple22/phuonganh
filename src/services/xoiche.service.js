@@ -679,13 +679,24 @@ async function fetchRawViaBrowserCapture(base) {
   const predicate = (body, url) => {
     const cands = findMatchArrays(body);
     if (cands.length) collected.push({ url, n: cands.reduce((t, c) => t + c.list.length, 0), list: cands.flatMap((c) => c.list) });
+    else if (looksLikeMatch(body)) collected.push({ url, n: 1, list: [body] }); // frame WebSocket / phản hồi chỉ có 1 trận
+    else if (looksLikeMatch(body?.data)) collected.push({ url, n: 1, list: [body.data] });
     return false; // luôn false để gom HẾT các JSON dạng danh sách trận, không dừng ở cái đầu tiên
   };
   const pageFetchUrls = [];
   for (const d of [vnDate(0), vnDate(-1)]) {
     for (const pg of d === vnDate(0) ? [1, 2, 3] : [1]) pageFetchUrls.push(`${base}/api/matches/?date=${d}${pg > 1 ? `&page=${pg}` : ''}`);
   }
-  const { seen, title, navStatus } = await captureJsonViaBrowser(`${base}/`, predicate, { timeoutMs: 45000, captureWaitMs: 9000, pageFetchUrls });
+  const { seen, title, navStatus } = await captureJsonViaBrowser(`${base}/`, predicate, {
+    timeoutMs: 45000,
+    captureWaitMs: 9000,
+    pageFetchUrls,
+    // API của site đòi X-Site/X-Site-Id (như lệnh trang tự gọi: /api/matches/<slug>/) + cookie guest -> cần gửi kèm khi fetch trong trang.
+    pageFetchHeaders: { 'X-Site': 'xoiche', 'X-Site-Id': 'xoiche' },
+    pageFetchCredentials: 'same-origin',
+    // Trang còn nhận dữ liệu qua WebSocket (wss://sin.khoga.space/ws/live/football/) — bắt luôn các frame JSON.
+    captureWs: true
+  });
   const raw = pickRawWithBlv(collected.flatMap((c) => c.list));
   const apis = [...new Set(collected.map((c) => `${c.n} trận ← ${c.url.replace(base, '').slice(0, 90)}`))].slice(0, 5).join(' ; ');
   const note = `trình duyệt bắt ${collected.length} JSON dạng trận (${apis || 'không có'}) -> ${raw.length} trận có BLV/live; HTTP ${navStatus}, title "${title}"; request thấy: ${(seen || []).slice(0, 6).join(' | ') || 'không'}`;

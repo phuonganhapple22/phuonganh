@@ -1,9 +1,16 @@
+=== Lần 4 (02/12/2026): Xôi Chè vẫn không có danh sách trận — gửi X-Site + bắt WebSocket ===
+File đổi : src/utils/browserFetch.js  (captureJsonViaBrowser: thêm tùy chọn pageFetchHeaders, pageFetchCredentials, captureWs — mặc định giữ y như cũ nên các nguồn khác không đổi)
+           src/services/xoiche.service.js  (fetch trong trang gửi kèm X-Site/X-Site-Id + cookie cùng origin; bắt cả frame WebSocket JSON)
+           scripts/source-diagnostics.mjs  (thăm dò trình duyệt cũng bắt WebSocket)
+Căn cứ (capture trang trận): API của site nhận header x-site/x-site-id (+cookie live_services_guest); trang còn dùng wss://sin.khoga.space/ws/live/football/.
+Link phát (livecdn321.cdnfastter.xyz/.../index.m3u8?token=...&expires=...) là media playlist hợp lệ, segment .ts tương đối — proxy HLS xử lý được.
+
 === Lần 3 (02/12/2026): TỰ ĐÓNG GÓI CHẨN ĐOÁN khi nguồn ra 0 trận ===
 File mới : scripts/source-diagnostics.mjs
 File đổi : scripts/generate-playlists-standalone.mjs  (import + gọi scheduleDiagnostics + flushDiagnostics trước khi thoát)
 -> chép đè/thêm vào git, giữ nguyên đường dẫn. KHÔNG cần sửa workflow.
 
-Khi một nguồn ra 0 trận (hoặc có live nhưng 0 link), tự thăm dò rồi ghi vào LOG (nhóm "🩺 Chẩn đoán ..." gập được) và
+Khi một nguồn có trạng thái "LỖI" (0 trận kèm dòng lỗi cụ thể, hoặc có live nhưng 0 link), tự thăm dò (nguồn "TRỐNG"/"CẢNH BÁO" thì KHÔNG chẩn đoán) rồi ghi vào LOG (nhóm "🩺 Chẩn đoán ..." gập được) và
 GITHUB STEP SUMMARY (thẻ <details>): domain đang dùng, HTTP/redirect/header, title, dấu hiệu chặn bot/Cloudflare, khung dữ liệu
 (Nuxt/Next: key + kích thước, "không có mục data"...), đường dẫn API tìm thấy trong HTML + 3 file JS, link dạng trận,
 đầu HTML, chữ nhìn thấy, trang trận mẫu (nếu live thiếu link). Bạn chỉ cần dán khối đó cho mình.

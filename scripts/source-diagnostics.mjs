@@ -221,7 +221,7 @@ async function browserProbe(captureJsonViaBrowser, base) {
     if (records.length < 14) records.push(`${oneLine(url, 150)} -> ${shapeOf(body)}`);
     return false; // gom hết, không dừng ở JSON đầu tiên
   };
-  const { seen, title, navStatus } = await captureJsonViaBrowser(`${base}/`, predicate, { timeoutMs: 40000, captureWaitMs: 8000 });
+  const { seen, title, navStatus } = await captureJsonViaBrowser(`${base}/`, predicate, { timeoutMs: 40000, captureWaitMs: 8000, captureWs: true });
   const lines = [`trình duyệt: HTTP ${navStatus}, title "${oneLine(title || '', 100)}"`];
   lines.push(`JSON trang tự gọi (${records.length}):`);
   (records.length ? records : ['(không bắt được JSON nào)']).forEach((r) => lines.push(`  ${r}`));
