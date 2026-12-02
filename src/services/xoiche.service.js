@@ -322,6 +322,67 @@ const WAIT_MAX_MS = (() => {
   return (Number.isFinite(n) && n > 0 ? n : 180) * 60 * 1000;
 })();
 
+// FIX (02/12/2026 — "có trận đang live mà không bắt được": live 0/0, sắp đá 14, 26 trận có BLV từ API lịch):
+// mapStatus chỉ coi là live khi status === 'live'. Danh sách API có thể dùng chữ khác (in_play/playing/2H...), hoặc chỉ bật cờ
+// is_live ở BLV. normalizeStatuses đưa các trường hợp đó về 'live' để đi tiếp luồng lấy link; reportListStats ghi phân bố trạng thái
+// (và 1 trận mẫu nếu có trận đã qua giờ đá mà vẫn chưa live) để lần sau nhìn log là biết site trả gì.
+const LIVE_STATUS_RE = /^(in_?play|inplay|playing|started|ongoing|running|in_?progress|in-progress|1h|2h|ht|half_?time|first_?half|second_?half|extra_?time|et|penalt(?:y|ies)|break|live_?now|đang\s*(?:diễn ra|đá))$/i;
+const DONE_STATUS_RE = /^(finished|ended|cancelled|canceled|postponed|ft|abandoned|suspended)$/i;
+
+function blvStreamList(r) {
+  return [...(Array.isArray(r?.commentator_streams) ? r.commentator_streams : []), ...(Array.isArray(r?.commentators) ? r.commentators : [])];
+}
+
+function streamHasLiveFlag(r) {
+  return blvStreamList(r).some((cs) => cs && (cs.is_live === true || cs.live === true));
+}
+
+function normalizeStatuses(list) {
+  const now = Date.now();
+  let promoted = 0;
+  for (const r of list) {
+    if (!r || typeof r !== 'object') continue;
+    const s = String(r.status ?? r.match_status ?? '').trim().toLowerCase();
+    if (s === 'live' || DONE_STATUS_RE.test(s)) { if (s === 'live') r.status = 'live'; continue; }
+    const start = Date.parse(r.start_time || r.start_at || r.kickoff_time || '') || 0;
+    let live = LIVE_STATUS_RE.test(s) || r.is_live === true || r.live === true || r.isLive === true;
+    // BLV đã bật phát (is_live) quanh giờ đá -> coi là live dù trạng thái trận ghi chữ khác.
+    if (!live && start && streamHasLiveFlag(r) && start <= now + 15 * 60 * 1000 && start >= now - 4 * 3600 * 1000) live = true;
+    if (live) { r.status = 'live'; promoted += 1; }
+  }
+  return promoted;
+}
+
+function sampleRaw(r) {
+  const cs = blvStreamList(r)[0] || null;
+  const o = {
+    id: r.id,
+    status: r.status ?? r.match_status,
+    start_time: r.start_time,
+    keys: Object.keys(r).slice(0, 24).join(','),
+    blv0: cs ? { keys: Object.keys(cs).slice(0, 12).join(','), is_live: cs.is_live, co_stream_url: !!(cs.stream_url || cs.flv_stream_url) } : null
+  };
+  return JSON.stringify(o).replace(/token=[^"&]+/g, 'token=***').slice(0, 520);
+}
+
+function reportListStats(list, promoted) {
+  const by = {};
+  for (const r of list) { const k = String(r?.status ?? r?.match_status ?? '(trống)').toLowerCase(); by[k] = (by[k] || 0) + 1; }
+  const dist = Object.entries(by).map(([k, v]) => `${k}×${v}`).join(', ') || '(rỗng)';
+  const now = Date.now();
+  const suspicious = list.find((r) => {
+    const st = Date.parse(r?.start_time || '') || 0;
+    return st && st <= now && st >= now - 3 * 3600 * 1000 && !/^live$/i.test(String(r?.status || '')) && !DONE_STATUS_RE.test(String(r?.status || ''));
+  });
+  const msg = `[xoiche] danh sách ${list.length} trận — trạng thái: ${dist}${promoted ? ` (tự nhận ${promoted} trận live theo cờ BLV/trạng thái lạ)` : ''}`;
+  if (!by.live && suspicious) console.warn(`${msg} | CÓ trận đã qua giờ đá nhưng chưa live, mẫu: ${sampleRaw(suspicious)}`);
+  else console.log(msg);
+}
+
+function normalizeAndReport(list) {
+  try { reportListStats(list, normalizeStatuses(list)); } catch (error) { console.log(`[xoiche] chuẩn hóa trạng thái lỗi: ${error.message}`); }
+}
+
 function buildMatches(rawList, base = XOICHE_BASE_URL) {
   const out = [];
   for (const r of rawList) {
@@ -512,6 +573,7 @@ function mergeRaw(primary, extra) {
 // .m3u8 mà player tự gọi. Có ngân sách thời gian/số trận để không kéo dài lượt quét (builder giới hạn 90s/nguồn).
 const RESOLVE_BUDGET_MS = intEnv('XOICHE_RESOLVE_BUDGET_SEC', 55, 5) * 1000;
 const BROWSER_MAX = intEnv('XOICHE_BROWSER_MAX', 4, 0);
+const BROWSER_API_MAX = intEnv('XOICHE_BROWSER_API_MAX', 12, 0); // số trận live thiếu link lấy link gộp trong 1 phiên trình duyệt
 let diagLogged = 0;
 
 function slimForLog(v) {
@@ -628,11 +690,52 @@ async function resolveOne(base, r, state) {
       browserNote = `trình duyệt lỗi: ${e.message}`;
     }
   }
+  if (state.quiet) return; // lượt axios đầu: còn các bước sau (trình duyệt) nên chưa coi là thất bại, chưa cảnh báo
   resolvedLinks.set(key, { at: Date.now(), ok: false, urls: [] });
   if (diagLogged < 3) {
     diagLogged += 1;
     const cs = r.commentator_streams?.[0] || r.commentators?.[0] || null;
     console.warn(`[xoiche] KHÔNG lấy được link trận live ${r.slug || r.id}: API chi tiết [${(apiRes.notes || []).join(', ')}]; ${browserNote}; keys BLV=${cs ? Object.keys(cs).join(',') : 'không có BLV'}; mẫu=${slimForLog(cs)}`);
+  }
+}
+
+/**
+ * Lấy link cho nhiều trận live trong MỘT phiên trình duyệt: mở trang chủ (qua WAF/Cloudflare, có cookie guest) rồi fetch trong trang tới
+ * /api/matches/<slug>/ kèm X-Site/X-Site-Id — đúng như trang tự gọi (xem capture). Rẻ hơn nhiều so với mở trình duyệt riêng cho từng trận.
+ */
+async function resolveViaBrowserApi(base, items, state) {
+  if (process.env.XOICHE_BROWSER === '0' || !BROWSER_API_MAX || !items.length) return;
+  const left = state.deadline - Date.now();
+  if (left < 8000) return;
+  const subset = items.filter((r) => r.slug || r.id).slice(0, BROWSER_API_MAX);
+  const urlOf = (r) => `${base}/api/matches/${r.slug || r.id}/`;
+  const byUrl = new Map(subset.map((r) => [urlOf(r), r]));
+  const got = new Map();
+  const predicate = (body, url) => {
+    const r = byUrl.get(url);
+    if (r) {
+      const urls = extractStreamUrls(body, base);
+      if (urls.length) got.set(String(r.id), urls);
+    }
+    return false;
+  };
+  try {
+    const { seen } = await captureJsonViaBrowser(`${base}/`, predicate, {
+      timeoutMs: Math.max(8000, Math.min(35000, left)),
+      captureWaitMs: 2500,
+      pageFetchUrls: [...byUrl.keys()],
+      pageFetchHeaders: { 'X-Site': 'xoiche', 'X-Site-Id': 'xoiche' },
+      pageFetchCredentials: 'same-origin'
+    });
+    for (const r of subset) {
+      const urls = got.get(String(r.id));
+      if (urls) resolvedLinks.set(String(r.id), { at: Date.now(), ok: true, urls, referer: `${base}/` });
+    }
+    const msg = `[xoiche] trình duyệt (API chi tiết trong trang): lấy link ${got.size}/${subset.length} trận live thiếu link`;
+    if (got.size) console.log(msg);
+    else console.warn(`${msg} — request: ${(seen || []).filter((x) => /api\/matches/.test(x)).slice(0, 3).join(' | ') || (seen || []).slice(0, 3).join(' | ') || 'không thấy'}`);
+  } catch (error) {
+    console.log(`[xoiche] trình duyệt (API chi tiết) lỗi: ${error.message}`);
   }
 }
 
@@ -645,15 +748,25 @@ async function resolveMissingLinks(rawList, base) {
   diagLogged = 0;
   const state = { deadline: Date.now() + RESOLVE_BUDGET_MS, browserLeft: BROWSER_MAX };
   console.log(`[xoiche] ${need.length} trận live thiếu link trong danh sách -> thử API chi tiết/trình duyệt (tối đa ${BROWSER_MAX} trận mở trình duyệt)`);
-  let next = 0;
-  const worker = async () => {
-    while (next < need.length) {
-      const r = need[next]; next += 1;
-      // eslint-disable-next-line no-await-in-loop
-      await resolveOne(base, r, state).catch((e) => console.error(`[xoiche] resolve ${r.id}: ${e.message}`));
-    }
+  const pool = async (items, st) => {
+    let next = 0;
+    const worker = async () => {
+      while (next < items.length) {
+        const r = items[next]; next += 1;
+        // eslint-disable-next-line no-await-in-loop
+        await resolveOne(base, r, st).catch((e) => console.error(`[xoiche] resolve ${r.id}: ${e.message}`));
+      }
+    };
+    await Promise.all([worker(), worker()]);
   };
-  await Promise.all([worker(), worker()]);
+  const notResolved = (items) => items.filter((r) => !resolvedLinks.get(String(r.id))?.ok);
+  // Pha 1: axios (trang trận + API chi tiết) — nhanh, nhưng trên GitHub hay bị WAF chặn.
+  await pool(need, { deadline: state.deadline, browserLeft: 0, quiet: true });
+  // Pha 2: MỘT phiên trình duyệt gọi API chi tiết cho tất cả trận còn thiếu.
+  let still = notResolved(need);
+  if (still.length) { await resolveViaBrowserApi(base, still, state); still = notResolved(need); }
+  // Pha 3: bắt .m3u8 bằng trình duyệt riêng cho từng trận còn lại (chậm, giới hạn BROWSER_MAX).
+  if (still.length) await pool(still, state);
 }
 
 // FIX (02/12/2026, có HTML thật): server KHÔNG còn nhúng danh sách trận vào __NUXT_DATA__ — `home-initial-data` = null, payload chỉ ~660 ký tự,
@@ -823,6 +936,7 @@ class XoicheService {
         const extra = await fetchScheduleRaw(base);
         console.log(`[xoiche] OK ${base} (axios): ${raw.length} trận trang chủ + ${extra.length} trận lịch các ngày sau`);
         const merged = mergeRaw(raw, extra);
+        normalizeAndReport(merged);
         await resolveMissingLinks(merged, base);
         return buildMatches(merged, base);
       } catch (error) {
@@ -841,6 +955,7 @@ class XoicheService {
           preferredBase = base;
           const extra = await fetchScheduleRaw(base);
           const merged = mergeRaw(raw, extra);
+          normalizeAndReport(merged);
           await resolveMissingLinks(merged, base);
           return buildMatches(merged, base);
         } catch (error) {
