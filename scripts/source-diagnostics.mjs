@@ -2,8 +2,8 @@
 // để chỉ cần dán đoạn đó, khỏi phải F12").
 //
 // Được gọi từ scripts/generate-playlists-standalone.mjs (logSourceSummary) khi một nguồn:
-//   - ra 0 trận, hoặc
-//   - có trận live nhưng 0 link phát được.
+//   - có trạng thái "LỖI": ra 0 trận KÈM dòng lỗi cụ thể, hoặc có trận live nhưng 0 link phát được.
+//   (Nguồn "TRỐNG" — 0 trận nhưng không có dòng lỗi — và "CẢNH BÁO" KHÔNG được chẩn đoán.)
 // CHỈ ghi vào (1) log của lượt chạy, trong nhóm ::group:: gập được, và (2) GitHub Step Summary (thẻ <details> gập được).
 // TUYỆT ĐỐI KHÔNG ghi file nào vào repo/public/playlists và không ghi gì vào file .m3u — bước xuất bản chỉ lấy đúng danh sách
 // PLAYLIST_PUBLISH_FILES nên chẩn đoán không thể bị commit.
@@ -339,10 +339,10 @@ export function scheduleDiagnostics(rows, deps = {}) {
     if (running) return;
     const now = Date.now();
     const need = rows
-      .filter((r) => r.st.total === 0 || (r.st.live > 0 && r.st.liveLink === 0))
+      // CHỈ nguồn trạng thái "LỖI" (0 trận KÈM dòng lỗi cụ thể, hoặc có live nhưng 0 link). Nguồn "TRỐNG" (0 trận, không có dòng lỗi —
+      // thường là nguồn đang nghỉ/ban đêm) và "CẢNH BÁO" KHÔNG chẩn đoán để khỏi thêm khối thừa vào log.
+      .filter((r) => r.status === 'LỖI' && (r.st.total === 0 || (r.st.live > 0 && r.st.liveLink === 0)))
       .filter((r) => now - (lastDiagAt.get(r.key) || 0) >= COOLDOWN_MS)
-      // LỖI trước (có dòng lỗi cụ thể), rồi tới TRỐNG
-      .sort((a, b) => (a.status === 'LỖI' ? 0 : 1) - (b.status === 'LỖI' ? 0 : 1))
       .slice(0, MAX_PER_CYCLE);
     if (!need.length) return;
     need.forEach((r) => lastDiagAt.set(r.key, now));
