@@ -599,14 +599,24 @@ let lastScanMatches = null;
 const STALE_SCAN_MS = 5 * 60 * 1000;
 
 function logResources(tag) {
+  // FIX (03/12/2026): tong RAM Chrome (rss) + RAM da dung toan may; moi phan try rieng, luon in ra 1 dong [resources].
+  let used = '?', total = '?', rss = '?', chromeCount = '?', chromeMb = '?';
   try {
-    const freeMb = Math.round(os.freemem() / 1048576);
-    const totalMb = Math.round(os.totalmem() / 1048576);
-    const rssMb = Math.round(process.memoryUsage().rss / 1048576);
-    let chrome = '?';
-    try { chrome = execSync("pgrep -fc 'chrome' || true", { timeout: 3000 }).toString().trim(); } catch { /* bo qua */ }
-    console.log(`[resources] ${tag}: RAM trống ${freeMb}/${totalMb}MB | node rss ${rssMb}MB | tiến trình chrome: ${chrome}`);
+    total = Math.round(os.totalmem() / 1048576);
+    used = total - Math.round(os.freemem() / 1048576);
   } catch { /* bo qua */ }
+  try { rss = Math.round(process.memoryUsage().rss / 1048576); } catch { /* bo qua */ }
+  try {
+    const out = execSync('ps -eo rss=,comm=', { timeout: 3000 }).toString().split('\n');
+    let kb = 0, n = 0;
+    for (const line of out) {
+      const m = line.trim().match(/^(\d+)\s+(.*)$/);
+      if (m && /chrom/i.test(m[2])) { kb += Number(m[1]); n++; }
+    }
+    chromeCount = n;
+    chromeMb = Math.round(kb / 1024);
+  } catch { /* bo qua */ }
+  console.log(`[resources] ${tag}: RAM đã dùng ${used}/${total}MB | node ${rss}MB | chrome ${chromeMb}MB (${chromeCount} tiến trình)`);
 }
 
 async function scanWithDeadline() {
@@ -662,6 +672,7 @@ async function generateOnce() {
   console.log('[generate-playlists] Đang tự quét toàn bộ nguồn (không qua server nào)...');
   const matches = await scanWithDeadline(); // 1 lần quét DUY NHẤT, tái dùng cho mọi file bên dưới — tránh quét lại nhiều lần gây chậm/dội nguồn.
   console.log(`[generate-playlists] Quét xong — ${matches.length} trận (live + sắp đấu trong 24h).`);
+  logResources('sau khi quét (đỉnh RAM)');
 
   logSourceSummary(matches);
 
