@@ -1,19 +1,19 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-03T05:06:56.830Z",
+  "updatedAt": "2026-12-03T13:57:25.620Z",
   "domains": {
     "giovang": {
-      "url": "https://giovang.baby",
+      "url": "https://giovang.hair",
       "envVar": "GIOVANG_DOMAIN",
       "role": "site",
-      "status": "alive",
+      "status": "moved",
       "from": "SOURCE_DOMAINS"
     },
     "gavang": {
-      "url": "https://gavangnyc.com",
+      "url": "https://gavangvip.biz",
       "envVar": "GAVANG_BASE_URL",
       "role": "site",
-      "status": "alive",
+      "status": "moved",
       "from": "SOURCE_DOMAINS"
     },
     "gavang33": {
@@ -38,7 +38,7 @@
       "from": "SOURCE_DOMAINS"
     },
     "xoilac": {
-      "url": "https://xoilac365xk.cc",
+      "url": "https://xoilac365xl.cc",
       "envVar": "XOILAC_DOMAIN",
       "role": "site",
       "status": "moved",
@@ -1417,6 +1417,27 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-03T13:57:25.620Z",
+      "source": "giovang",
+      "from": "https://giovang.baby",
+      "to": "https://giovang.hair",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn)"
+    },
+    {
+      "at": "2026-12-03T13:57:25.620Z",
+      "source": "gavang",
+      "from": "https://gavangnyc.com",
+      "to": "https://gavangvip.biz",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn)"
+    },
+    {
+      "at": "2026-12-03T13:57:25.620Z",
+      "source": "xoilac",
+      "from": "https://xoilac365xk.cc",
+      "to": "https://xoilac365xl.cc",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
     }
   ]
 }
