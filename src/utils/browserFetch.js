@@ -724,6 +724,33 @@ async function captureM3u8ViaBrowser(url, opts = {}) {
   }
 }
 
+// FIX (03/12/2026 - "The hosted runner lost communication with the server" sau ~4h52p): Chrome ro ri
+// RAM/CPU dan trong job chay hang gio -> runner bi bo doi tai nguyen, mat ket noi, job chet dot ngot.
+// killBrowser(): dong han trinh duyet dung chung (co han 5s) roi SIGKILL de chac chan khong con tien trinh
+// Chrome mo coi. Goi dau MOI chu ky quet -> luon bat dau tu 1 Chrome sach, khong bao gio de 2 ban cung song.
+async function killBrowser() {
+  const old = browserPromise;
+  browserPromise = null;
+  browserOpenedAt = 0;
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  try {
+    if (old) {
+      const b = await Promise.race([Promise.resolve(old).catch(() => null), wait(5000).then(() => null)]);
+      if (b) {
+        const proc = typeof b.process === 'function' ? b.process() : null;
+        await Promise.race([b.close().catch(() => {}), wait(5000)]);
+        if (proc && !proc.killed) {
+          try { proc.kill('SIGKILL'); } catch { /* da thoat */ }
+        }
+      }
+    }
+  } catch { /* bo qua */ }
+  // Don not cac tien trinh Chrome con sot (render/gpu/utility) - chi tren Linux (runner GitHub).
+  if (process.platform === 'linux') {
+    try { require('child_process').execSync("pkill -9 -f 'remote-debugging-pipe|remote-debugging-port' || true", { stdio: 'ignore', timeout: 5000 }); } catch { /* bo qua */ }
+  }
+}
+
 module.exports = {
   captureM3u8ViaBrowser,
   captureJsonViaBrowser,
@@ -732,5 +759,6 @@ module.exports = {
   fetchPageGlobal,
   fetchFirstRequestHeaders,
   getBrowser,
+  killBrowser,
   ensureSharedLibsExtracted
 };

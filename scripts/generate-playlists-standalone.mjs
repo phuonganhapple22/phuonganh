@@ -55,7 +55,8 @@ import { execSync, execFileSync } from 'child_process';
 import { buildAggregatedMatches } from '@/src/services/playlistBuilder.service';
 import { filterBySportTab, filterBySource, getSourceKey, getSourceLabel, SOURCE_GROUP_ORDER, streamsFromMatchCard } from '@/src/utils/playerGet';
 import { matchesToPlaylistEntries, buildM3uPlaylist } from '@/src/utils/m3uPlaylist';
-import { captureJsonViaBrowser } from '@/src/utils/browserFetch';
+import { captureJsonViaBrowser, killBrowser } from '@/src/utils/browserFetch';
+import os from 'os';
 import { scheduleDiagnostics, flushDiagnostics } from './source-diagnostics.mjs';
 
 // FIX (20/09/2026 — "OUTPUT_DIR sai đường dẫn sau khi bundle"): trước đây
@@ -284,6 +285,7 @@ async function triggerSelfRestart() {
             'X-GitHub-Api-Version': '2022-11-28',
           },
           body: JSON.stringify({ ref }),
+          signal: AbortSignal.timeout(15000),
         }
       );
 
@@ -590,10 +592,30 @@ function stampGeneratedAt(content) {
 // Chưa có kết quả nào trước đó (chu kỳ đầu tiên) thì buộc phải chờ lượt quét xong.
 const SCAN_DEADLINE_MS = (Number(process.env.SCAN_DEADLINE_SECONDS) > 0 ? Number(process.env.SCAN_DEADLINE_SECONDS) : 150) * 1000;
 let inflightScan = null;
+let inflightStartedAt = 0;
 let lastScanMatches = null;
+// FIX (03/12/2026): luot quet nen treo vinh vien truoc day chan MOI luot quet sau (inflightScan khong bao gio xoa).
+// Qua mức nay thi bo luot cu, mo luot moi.
+const STALE_SCAN_MS = 5 * 60 * 1000;
+
+function logResources(tag) {
+  try {
+    const freeMb = Math.round(os.freemem() / 1048576);
+    const totalMb = Math.round(os.totalmem() / 1048576);
+    const rssMb = Math.round(process.memoryUsage().rss / 1048576);
+    let chrome = '?';
+    try { chrome = execSync("pgrep -fc 'chrome' || true", { timeout: 3000 }).toString().trim(); } catch { /* bo qua */ }
+    console.log(`[resources] ${tag}: RAM trống ${freeMb}/${totalMb}MB | node rss ${rssMb}MB | tiến trình chrome: ${chrome}`);
+  } catch { /* bo qua */ }
+}
 
 async function scanWithDeadline() {
+  if (inflightScan && Date.now() - inflightStartedAt > STALE_SCAN_MS) {
+    console.warn(`[generate-playlists] Lượt quét trước treo quá ${Math.round(STALE_SCAN_MS / 60000)} phút — BỎ lượt cũ, mở lượt quét mới.`);
+    inflightScan = null;
+  }
   if (!inflightScan) {
+    inflightStartedAt = Date.now();
     const scan = buildAggregatedMatches().then((m) => {
       lastScanMatches = m;
       return m;
@@ -631,6 +653,10 @@ async function scanWithDeadline() {
 /** @returns {Promise<{ ok: boolean, liveMatchCount: number }>} */
 async function generateOnce() {
   fs.mkdirSync(OUTPUT_DIR, { recursive: true });
+
+  // Đầu mỗi chu kỳ: đóng sạch Chrome cũ rồi mới quét -> không rò rỉ RAM theo thời gian (xem killBrowser).
+  await killBrowser();
+  logResources('đầu chu kỳ');
 
   scanIssues.clear(); // gom lại lỗi của riêng lượt quét này (xem logSourceSummary)
   console.log('[generate-playlists] Đang tự quét toàn bộ nguồn (không qua server nào)...');
@@ -811,9 +837,25 @@ function isQuietAt(timeMs) {
   return start < end ? hour >= start && hour < end : hour >= start || hour < end; // hỗ trợ cả khung qua nửa đêm
 }
 
+// FIX (03/12/2026): WATCHDOG - neu qua WATCHDOG_MS ma khong co chu ky nao ket thuc (ke ca loi) thi coi nhu
+// ket, tu goi job ke tiep roi thoat de GitHub khong phai cho toi het 358 phut.
+const WATCHDOG_MS = 10 * 60 * 1000;
+let lastBeatAt = Date.now();
+function startWatchdog() {
+  const t = setInterval(async () => {
+    if (Date.now() - lastBeatAt < WATCHDOG_MS) return;
+    console.error(`[watchdog] ${Math.round((Date.now() - lastBeatAt) / 60000)} phút không có chu kỳ nào kết thúc -> coi như treo, tự nối job mới rồi thoát.`);
+    logResources('watchdog');
+    clearInterval(t);
+    try { await triggerSelfRestart(); } catch { /* bo qua */ }
+    process.exit(0);
+  }, 60 * 1000);
+}
+
 async function main() {
   if (isWatchMode()) {
     ensureGitIdentity();
+    startWatchdog();
     captureStartSha();
     const startedAt = JOB_STARTED_MS || Date.now();
     console.log(
@@ -851,6 +893,7 @@ async function main() {
         );
       }
 
+      lastBeatAt = Date.now();
       const elapsedMs = Date.now() - startedAt;
       const lastCycleMs = Date.now() - cycleStartedAt;
       // Dừng nếu đã tới mốc, HOẶC chu kỳ kế (nghỉ + thời gian chạy của chu kỳ vừa rồi) sẽ vượt mốc —
