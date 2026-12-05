@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-05T10:52:28.200Z",
+  "updatedAt": "2026-12-05T16:48:40.034Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.hair",
@@ -38,7 +38,7 @@
       "from": "SOURCE_DOMAINS"
     },
     "xoilac": {
-      "url": "https://xoilac365xs.cc",
+      "url": "https://lather.io",
       "envVar": "XOILAC_DOMAIN",
       "role": "site",
       "status": "moved",
@@ -1487,6 +1487,13 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-05T16:48:40.034Z",
+      "source": "xoilac",
+      "from": "https://xoilac365xs.cc",
+      "to": "https://lather.io",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
     }
   ]
 }
