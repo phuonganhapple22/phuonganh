@@ -1,0 +1,24 @@
+# Domain các nguồn hiện tại — workflow "Check Domains" tự cập nhật lúc 2026-12-05T16:48:40.034Z
+# Dán nguyên nội dung này vào biến GitHub SOURCE_DOMAINS để khôi phục/khai báo lại. Lịch sử: data/source-domains.json
+giovang=https://giovang.hair
+gavang=https://gavangvip.biz
+gavang33=https://gavang33.me
+saoke=https://vip7.saoketv40.xyz
+bonglau=https://lau06.bonglautv1.org
+xoilac=https://lather.io
+xoigac=https://xoigac.top
+xoiche=https://xoiche.live
+khandaitv=https://khandaia.one
+phalang=https://phalang.com
+# chuoichientv=https://live05.chuoichientv.me
+chuoichientv-player=https://live.chuoichien.tv
+saoke-player=https://sk.mediastation.live
+bonglau-player=https://live.chuoichien.tv
+giovang-api=https://live-api.keonhacaitp.one
+saoke-api=https://skapi.66887979.xyz
+gavang33-api=https://gavangtv-api.adviceme.io
+phalang-api=https://api.plapi202624081158.com
+chuoichientv-api=https://api-v2.chuoichientv.net/v2
+xoilac-api=https://fb-api.sportliveapiz.com
+bonglau-api=https://api-v2.chuoichientv.net/v2
+sportlinktv-data=https://sonujson-v6.pages.dev/Data/events/football.json
