@@ -195,10 +195,10 @@ function qualityRank(path) {
   if (/(^|[^a-z])sd([^a-z]|$)|480|360/.test(k)) return 3;
   return 2;
 }
-function extractStreamUrls(obj, base = XOICHE_BASE_URL) {
+function extractStreamUrls(obj, base = XOICHE_BASE_URL, maxDepth = 6) {
   const found = [];
   const walk = (v, path, depth) => {
-    if (depth > 6 || v === null || v === undefined) return;
+    if (depth > maxDepth || v === null || v === undefined) return;
     if (typeof v === 'string') {
       const t = v.trim().replace(/\\\//g, '/');
       if (STREAM_URL_RE.test(t) || (/^\/[^\s]*\.m3u8(\?|$)/i.test(t))) found.push({ url: abs(t, base), path });
@@ -583,25 +583,80 @@ function slimForLog(v) {
 // FIX (19/11/2026): trang trận (SSR) CÓ SẴN dữ liệu đầy đủ trong <script id="__NUXT_DATA__"> ->
 //   data['match-detail-<slug>'].match.commentator_streams[].stream_url = https://livecdn321.cdnfastter.xyz/live/live_xxx/index.m3u8?token=...&expires=...
 // (danh sách trang chủ/lịch không kèm link có token nên trận live bị coi là thiếu link). Chỉ cần GET trang trận bằng axios, KHÔNG cần trình duyệt.
+// FIX (06/12/2026 — "không lấy được link các trận live" lại tái diễn): bản cũ chỉ nhận đúng key `match-detail-*` trong __NUXT_DATA__.
+// Site đã đổi cấu trúc (02/12 trang chủ không còn nhúng `data`), nên trang trận cũng có thể đổi tên key hoặc nạp link sau bằng API.
+// Giờ đọc trang trận theo 4 tầng, tầng nào ra link thì dừng: (1) match-detail-* như cũ, (2) bất kỳ object nào có commentator_streams
+// ở đâu đó trong payload, (3) quét sâu mọi chuỗi trong payload tìm .m3u8/.flv, (4) quét thô cả HTML (kể cả dạng \\u002F, \\/).
+function findStreamBlocks(root) {
+  const out = [];
+  const seen = new Set();
+  const walk = (v, d) => {
+    if (!v || typeof v !== 'object' || d > 10 || seen.has(v)) return;
+    seen.add(v);
+    if (!Array.isArray(v) && Array.isArray(v.commentator_streams) && v.commentator_streams.length) out.push(v);
+    for (const x of Array.isArray(v) ? v : Object.values(v)) walk(x, d + 1);
+  };
+  walk(root, 0);
+  return out;
+}
+
+function scanHtmlForStreams(html, base) {
+  const text = String(html || '').replace(/\\u002F/gi, '/').replace(/\\\//g, '/').replace(/&amp;/g, '&');
+  const found = [];
+  const re = /https?:\/\/[^\s"'<>\\]+?\.(?:m3u8|flv)(?:\?[^\s"'<>\\]*)?/gi;
+  let m;
+  while ((m = re.exec(text)) !== null) found.push(m[0]);
+  return extractStreamUrls({ u: [...new Set(found)] }, base);
+}
+
 async function tryDetailPage(base, r) {
   const blv = r.commentator_streams?.[0]?.commentator?.slug || r.commentators?.[0]?.slug || '';
   const url = `${base}/truc-tiep/${r.slug}${blv ? `?blv=${blv}` : ''}`;
+  const notes = [];
+  const okPatch = (patch) => !!patch && pickStreams({ id: r.id, ...patch }, base, { ignoreLiveFlag: true }).length > 0;
+  const synth = (urls, via) => ({
+    via,
+    patch: {
+      commentator_streams: [{ stream_url: urls[0], is_live: true, commentator: r.commentator_streams?.[0]?.commentator || r.commentators?.[0] || { slug: blv } }],
+      commentators: []
+    }
+  });
   try {
     const res = await client.get(url, { headers: { Referer: `${base}/` }, timeout: 12000, validateStatus: () => true });
     const html = typeof res.data === 'string' ? res.data : '';
     const payload = extractPayloadFromHtml(html);
-    if (!payload) return { note: `trang trận HTTP ${res.status}, không có __NUXT_DATA__ (dài ${html.length})` };
-    const root = decodeNuxtData(JSON.parse(payload));
-    const data = root?.data || {};
-    const key = Object.keys(data).find((k) => k.startsWith('match-detail-'));
-    const m = key ? (data[key]?.match || data[key]) : null;
-    if (!m) return { note: `__NUXT_DATA__ không có match-detail-* (keys: ${Object.keys(data).slice(0, 6).join(',')})` };
-    const patch = { commentator_streams: m.commentator_streams || [], commentators: m.commentators || [] };
-    const probe = { id: r.id, ...patch };
-    if (!pickStreams(probe, base, { ignoreLiveFlag: true }).length) return { note: `trang trận có ${patch.commentator_streams.length} BLV nhưng không có link phát` };
-    return { patch };
+    let root = null;
+    if (!payload) notes.push(`trang trận HTTP ${res.status}, không có __NUXT_DATA__ (dài ${html.length})`);
+    else {
+      try { root = decodeNuxtData(JSON.parse(payload)); } catch (e) { notes.push(`giải mã __NUXT_DATA__ lỗi: ${e.message}`); }
+    }
+    if (root) {
+      // (1) đường cũ
+      const data = root?.data || {};
+      const key = Object.keys(data).find((k) => k.startsWith('match-detail-'));
+      const m = key ? (data[key]?.match || data[key]) : null;
+      if (m) {
+        const patch = { commentator_streams: m.commentator_streams || [], commentators: m.commentators || [] };
+        if (okPatch(patch)) return { patch, via: 'match-detail' };
+        notes.push(`match-detail có ${patch.commentator_streams.length} BLV nhưng không có link`);
+      } else notes.push(`không có match-detail-* (keys data: ${Object.keys(data).slice(0, 6).join(',') || 'không có data'}; keys gốc: ${Object.keys(root).slice(0, 8).join(',')})`);
+      // (2) object nào có commentator_streams
+      for (const b of findStreamBlocks(root)) {
+        const patch = { commentator_streams: b.commentator_streams, commentators: b.commentators || [] };
+        if (okPatch(patch)) return { patch, via: 'commentator_streams trong payload' };
+      }
+      // (3) quét sâu mọi chuỗi
+      const deep = extractStreamUrls(root, base, 14);
+      if (deep.length) return synth(deep, 'quét sâu payload');
+    }
+    // (4) quét thô HTML
+    const raw = scanHtmlForStreams(html, base);
+    if (raw.length) return synth(raw, 'quét thô HTML');
+    notes.push('HTML/payload không chứa link .m3u8/.flv (link có thể nạp sau bằng API)');
+    return { note: notes.join(' | ') };
   } catch (e) {
-    return { note: `lỗi tải trang trận: ${e.code || e.message}` };
+    notes.push(`lỗi tải trang trận: ${e.code || e.message}`);
+    return { note: notes.join(' | ') };
   }
 }
 
@@ -654,7 +709,7 @@ async function resolveOne(base, r, state) {
     resolvedLinks.set(key, { at: Date.now(), ok: true, urls: [], patch: page.patch });
     r.commentator_streams = page.patch.commentator_streams;
     r.commentators = page.patch.commentators;
-    console.log(`[xoiche] ${r.slug || r.id}: lấy link từ trang trận (__NUXT_DATA__), ${page.patch.commentator_streams.length} BLV`);
+    console.log(`[xoiche] ${r.slug || r.id}: lấy link từ trang trận (${page.via || '__NUXT_DATA__'}), ${page.patch.commentator_streams.length} BLV`);
     return;
   }
   const apiRes = await tryDetailApis(base, r);

@@ -7,8 +7,6 @@
     "build": "next build",
     "start": "next start",
     "test": "echo \"Error: no test specified\" && exit 1",
-    "generate-playlists": "node scripts/generate-playlists.js",
-    "generate-playlists:watch": "node scripts/generate-playlists.js --watch",
     "generate-playlists:standalone:build": "esbuild scripts/generate-playlists-standalone.mjs --bundle --platform=node --format=cjs --tsconfig=jsconfig.json --external:puppeteer-extra --external:puppeteer-extra-plugin-stealth --external:puppeteer-core --external:@sparticuz/chromium-min --outfile=.generate-playlists-standalone.cjs",
     "generate-playlists:standalone": "npm run generate-playlists:standalone:build && node .generate-playlists-standalone.cjs"
   },

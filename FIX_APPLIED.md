@@ -519,3 +519,10 @@ còn `playlistBuilder.service.js` chỉ giữ trận bắt đầu trong 72h tớ
   Nếu không trận sắp đá nào có ảnh BLV thì giữ nguyên + log cảnh báo (tránh mất sạch khi site đổi giao diện). Tắt: `GAVANG_UPCOMING_NEED_BLV=off`.
 - Lưu ý: tên giải \"Asean Club Championship Shopee Cup\" đã test -> bộ lọc giải GIỮ (FORCE_ALLOW). Nếu trận Công an Hà Nội vs Johor DT vẫn mất, nguyên nhân
   không phải bộ lọc giải: xem log `[gavang] ... trận chưa có BLV (bị bỏ)` / `bỏ ... trận \"live\" đã quá giờ` / `KHÔNG lấy được link trận live`.
+
+## FIX 06/12/2026 — Xôi Chè không lấy được link các trận live (lần 2) + dọn project chỉ chạy trên GitHub Actions
+- `src/services/xoiche.service.js` — `tryDetailPage()` đọc trang trận theo 4 tầng (match-detail-* -> object có commentator_streams bất kỳ -> quét sâu payload -> quét thô HTML),
+  tầng nào ra link thì dừng. Lý do: site đổi cấu trúc ngày 02/12, key `match-detail-*` có thể không còn. Log ghi rõ link lấy bằng tầng nào, hoặc lý do thất bại.
+- Xóa phần không dùng (chỉ chạy bằng GitHub Actions): `pages/`, `lib/`, `styles/`, `next.config.js`, `tailwind.config.js`, `postcss.config.js`.
+  Giữ `jsconfig.json` (alias `@/` cho esbuild), `package.json`/`package-lock.json` (npm ci), `src/`, `scripts/`, `public/playlists/`.
+- (06/12/2026) Xóa `scripts/generate-playlists.js` (bản cũ gọi HTTP vào trang đã deploy, workflow không dùng) và 2 npm script `generate-playlists`, `generate-playlists:watch` trỏ tới nó.
