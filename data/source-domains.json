@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-09T04:38:59.275Z",
+  "updatedAt": "2026-12-09T07:38:14.646Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.hair",
@@ -10,10 +10,10 @@
       "from": "SOURCE_DOMAINS"
     },
     "gavang": {
-      "url": "https://gavang99.net",
+      "url": "https://gavangz.pro",
       "envVar": "GAVANG_BASE_URL",
       "role": "site",
-      "status": "alive",
+      "status": "moved",
       "from": "SOURCE_DOMAINS"
     },
     "gavang33": {
@@ -77,8 +77,7 @@
       "envVar": "CHUOICHIENTV_WATCH_DOMAIN",
       "role": "site",
       "status": "moved",
-      "from": "mặc định",
-      "found": "https://live14.chuoichientv.me"
+      "from": "mặc định"
     },
     "chuoichientv-player": {
       "url": "https://live.chuoichien.tv",
@@ -159,20 +158,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-10-09T20:05:44.617Z",
-      "source": "khandaitv",
-      "from": "https://khandai3.link",
-      "to": "https://khandai2.com",
-      "via": "biến thể tên/đuôi"
-    },
-    {
-      "at": "2026-10-09T20:05:44.617Z",
-      "source": "phalang",
-      "from": "https://phalang.live",
-      "to": "https://phalang2.live",
-      "via": "chuyển hướng của chính trang"
-    },
     {
       "at": "2026-10-10T20:05:14.680Z",
       "source": "khandaitv",
@@ -1558,6 +1543,20 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn)"
+    },
+    {
+      "at": "2026-12-09T07:38:14.646Z",
+      "source": "gavang",
+      "from": "https://gavang99.net",
+      "to": "https://gavangz.pro",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn)"
+    },
+    {
+      "at": "2026-12-09T07:38:14.646Z",
+      "source": "chuoichientv",
+      "from": "https://live05.chuoichientv.me",
+      "to": "https://live05.chuoichientv.me",
+      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
     }
   ]
 }
