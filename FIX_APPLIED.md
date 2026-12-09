@@ -513,3 +513,14 @@ Cung engine/CMS voi Khan Dai (cms-schedule.json, /api/cms-match-live, /truc-tiep
 - CHUA test voi du lieu that (sandbox khong truy cap duoc nembientv.com). Neu log bao "0 tran" cho [nembientv] thi xem dong chan doan (Cloudflare / schema).
 - 1 tran co the xuat hien ca o Khan Dai va Ném Biên (cung CMS) -> hai kenh trung noi dung trong all.m3u.
 - Them Referer ung vien nembientv trong pages/api/proxy/hls.js + src/utils/m3uPlaylist.js (CDN nhan Origin/Referer https://nembientv.com/).
+
+---
+
+# GO PHAN SERVER/VPS — 09/12/2026 (chi deploy len GitHub, khong VPS/Vercel)
+
+Pipeline thuc te chi can scripts/ + src/ + data/ (da kiem tra chuoi import cua generate-playlists-standalone.mjs: khong file nao thieu).
+- Da XOA: pages/ (web + toan bo pages/api/*, ke ca proxy HLS), lib/, styles/, next.config.js, tailwind.config.js, postcss.config.js,
+  HUONG_DAN_DEPLOY.md, HUONG_DAN.txt, scripts/generate-playlists.js (ban cu goi server), src/utils/proxyUrl.js, src/services/playlistCache.service.js.
+- `scripts/generate-playlists-standalone.mjs`: bo PROXY_BASE_URL + sinh "-proxy.m3u" + ghi "<nguon>-referer.json" (chi dung cho proxy HLS).
+- `.github/workflows/validate-and-generate.yml`: bo bien PROXY_BASE_URL. `env.example`: bo huong dan Vercel/VPS/Docker. `package.json`: bo scripts dev/build/start/generate-playlists.
+- Referer ung vien trong src/utils/m3uPlaylist.js GIU NGUYEN (playlist tinh van dung).
