@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-08T19:39:06.006Z",
+  "updatedAt": "2026-12-09T04:38:59.275Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.hair",
@@ -13,7 +13,7 @@
       "url": "https://gavang99.net",
       "envVar": "GAVANG_BASE_URL",
       "role": "site",
-      "status": "moved",
+      "status": "alive",
       "from": "SOURCE_DOMAINS"
     },
     "gavang33": {
@@ -38,7 +38,7 @@
       "from": "SOURCE_DOMAINS"
     },
     "xoilac": {
-      "url": "https://xoilac365xo.cc",
+      "url": "https://xoilac365xf.co",
       "envVar": "XOILAC_DOMAIN",
       "role": "site",
       "status": "down",
@@ -77,7 +77,8 @@
       "envVar": "CHUOICHIENTV_WATCH_DOMAIN",
       "role": "site",
       "status": "moved",
-      "from": "mặc định"
+      "from": "mặc định",
+      "found": "https://live14.chuoichientv.me"
     },
     "chuoichientv-player": {
       "url": "https://live.chuoichien.tv",
@@ -158,20 +159,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-10-09T07:40:50.064Z",
-      "source": "(tất cả)",
-      "from": null,
-      "to": null,
-      "via": "tạo bản lưu đầu tiên"
-    },
-    {
-      "at": "2026-10-09T20:05:44.617Z",
-      "source": "giovang",
-      "from": "https://giovang.rent",
-      "to": "https://giovang.tax",
-      "via": "chuyển hướng của chính trang"
-    },
     {
       "at": "2026-10-09T20:05:44.617Z",
       "source": "khandaitv",
@@ -1557,6 +1544,20 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-09T04:38:59.275Z",
+      "source": "xoilac",
+      "from": "https://xoilac365xo.cc",
+      "to": "https://xoilac365xf.co",
+      "via": "từng dùng trước đây"
+    },
+    {
+      "at": "2026-12-09T04:38:59.275Z",
+      "source": "chuoichientv",
+      "from": "https://live05.chuoichientv.me",
+      "to": "https://live05.chuoichientv.me",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn)"
     }
   ]
 }
