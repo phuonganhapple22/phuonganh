@@ -295,12 +295,6 @@ jobs:
           # FIX (19/10/2026): Xoi Lac - doi domain trang nhung / ep Referer bang GitHub Variables (de trong = dung mac dinh)
           XOILAC_EMBED_DOMAIN: ${{ vars.XOILAC_EMBED_DOMAIN }}
           XOILAC_IPTV_REFERER: ${{ vars.XOILAC_IPTV_REFERER }}
-          # FIX (27/09/2026 — sinh thêm file "-proxy.m3u" chạy qua server
-          # sống /api/proxy/hls, dùng được cho MỌI app IPTV kể cả app không
-          # hỗ trợ header tuỳ chỉnh): để trống secret này thì bỏ qua, không
-          # sinh file proxy nào (giữ nguyên hành vi cũ). Set giá trị là domain
-          # Vercel/Render/VPS đã deploy, ví dụ https://ten-project.vercel.app
-          PROXY_BASE_URL: ${{ secrets.PROXY_BASE_URL }}
           # FIX (05/10/2026): API Sao Kê luôn bị Cloudflare chặn (403 "Just a moment...") với IP máy chủ GitHub
           # -> bỏ bước gọi thẳng, mở trình duyệt headless ngay (lỗi mới thử gọi thẳng). Xoá dòng này để về mặc định.
           SAOKE_BROWSER_FIRST: '1'
