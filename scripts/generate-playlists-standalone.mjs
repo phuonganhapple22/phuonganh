@@ -123,14 +123,6 @@ const JOB_STARTED_MS = (() => {
 // repo của người dùng.
 const AUTO_COMMIT = process.env.GENERATE_AUTO_COMMIT === '1';
 
-// FIX (27/09/2026 — "app IPTV không đọc được header, cần proxy sống"): địa
-// chỉ server ĐANG CHẠY SỐNG (Vercel/Render/VPS, có route /api/proxy/hls) —
-// để trống thì KHÔNG sinh file "-proxy.m3u" nào cả (đúng model cũ, GitHub-
-// only, không giả định có server). Set trong GitHub Secrets (repo >
-// Settings > Secrets and variables > Actions), ví dụ:
-// PROXY_BASE_URL=https://ten-project-cua-ban.vercel.app
-const PROXY_BASE_URL = String(process.env.PROXY_BASE_URL || '').trim();
-
 // FIX (26/09/2026 — lưới an toàn cuối cùng, xem chú thích try/catch trong
 // vòng lặp while ở main()): phòng trường hợp cực hiếm 1 lỗi ném ra từ 1
 // Promise KHÔNG được await đúng cách (unhandledRejection) hoặc lỗi đồng bộ
@@ -700,14 +692,6 @@ async function generateOnce() {
       fs.writeFileSync(path.join(OUTPUT_DIR, appFilename), appContent, 'utf8');
       console.log(`[generate-playlists] ${appFilename}: ${(appContent.match(/^#EXTINF/gm) || []).length} kênh`);
 
-      // FIX (27/09/2026 — xem chú thích PROXY_BASE_URL phía trên): chỉ sinh
-      // khi đã khai báo địa chỉ server sống, đúng model cũ khi để trống.
-      if (PROXY_BASE_URL) {
-        const proxyContent = stampGeneratedAt(buildM3uPlaylist(entries, { format: 'proxy', baseUrl: PROXY_BASE_URL }));
-        const proxyFilename = `${sport}-proxy.m3u`;
-        fs.writeFileSync(path.join(OUTPUT_DIR, proxyFilename), proxyContent, 'utf8');
-        console.log(`[generate-playlists] ${proxyFilename}: ${(proxyContent.match(/^#EXTINF/gm) || []).length} kênh`);
-      }
     } catch (err) {
       hasError = true;
       console.error(`[generate-playlists] Lỗi khi tạo playlist "${sport}":`, err.message);
@@ -730,73 +714,6 @@ async function generateOnce() {
       const appFilename = `source-${source}-app.m3u`;
       fs.writeFileSync(path.join(OUTPUT_DIR, appFilename), appContent, 'utf8');
       console.log(`[generate-playlists] ${appFilename}: ${(appContent.match(/^#EXTINF/gm) || []).length} kênh`);
-
-      // FIX (27/09/2026 — xem chú thích PROXY_BASE_URL phía trên).
-      if (PROXY_BASE_URL) {
-        const proxyContent = stampGeneratedAt(buildM3uPlaylist(entries, { format: 'proxy', baseUrl: PROXY_BASE_URL }));
-        const proxyFilename = `source-${source}-proxy.m3u`;
-        fs.writeFileSync(path.join(OUTPUT_DIR, proxyFilename), proxyContent, 'utf8');
-        console.log(`[generate-playlists] ${proxyFilename}: ${(proxyContent.match(/^#EXTINF/gm) || []).length} kênh`);
-      }
-
-      // FIX (25/09/2026 — "muốn proxy sống (hls.js) cũng hưởng Referer tự
-      // dò" + "không deploy VPS/Vercel nào cả, chỉ lên GitHub"): LÚC ĐẦU
-      // đoạn này được thêm nhầm vào scripts/generate-playlists.js (bản CŨ,
-      // gọi qua HTTP tới server đã deploy) — nhưng theo đúng mô hình thật
-      // của repo này (xem chú thích đầu file .mjs này + FIX 20/09/2026
-      // trong .github/workflows/validate-and-generate.yml), KHÔNG CÓ server
-      // nào chạy sống cả, script generate-playlists.js đó không còn được
-      // workflow gọi tới nữa — mọi thứ chạy NGAY TRONG tiến trình Node của
-      // CHÍNH file .mjs này (gọi thẳng buildAggregatedMatches() ở trên).
-      // Chuyển đúng đoạn ghi <nguồn>-referer.json vào đây.
-      //
-      // Vì hls.js (proxy sống) không có server nào để chạy trong mô hình
-      // này, file JSON này hiện KHÔNG có tác dụng thực tế nào (hls.js không
-      // được deploy ở đâu để đọc nó) — chỉ còn ý nghĩa nếu sau này bạn có
-      // deploy hls.js lên 1 server thật (VPS/Vercel/Render). Vẫn ghi lại vì
-      // rẻ (không tốn thêm lần quét nào, chỉ đọc lại chuỗi content đã có
-      // sẵn) và vô hại nếu không dùng tới.
-      // FIX (27/09/2026 — "thiếu bonglau-referer.json"): bonglau.service.js
-      // cũng TỰ DÒ Referer riêng bằng trình duyệt headless y hệt saoke/
-      // chuoichientv (xem detectPlayerReferer() trong file đó) nhưng trước
-      // đây bị bỏ sót khỏi danh sách ghi file JSON này -> route proxy sống
-      // (pages/api/proxy/hls.js, hàm readDetectedReferer()) không bao giờ
-      // đọc được Referer tự dò của BongLau, chỉ dùng được danh sách ứng
-      // viên hardcode (kém tin cậy hơn).
-      if (source === 'saoke' || source === 'chuoichientv' || source === 'bonglau') {
-        // FIX (27/09/2026 — "proxy.m3u nhiều nguồn không xem được, riêng Gà
-        // Vàng vẫn được"): TRƯỚC ĐÂY chỉ lấy referer của TRẬN ĐẦU TIÊN tìm
-        // thấy trong file (.match() không có cờ "g") rồi ghi DUY NHẤT giá trị
-        // đó vào JSON — nhưng các nguồn này (đặc biệt Chuối Chiên/Bông Lau)
-        // đi qua wrapper domain NGẪU NHIÊN theo từng phiên/từng trận (xem
-        // chú thích REFERER_CANDIDATES_BY_SOURCE trong pages/api/proxy/hls.js
-        // và src/utils/m3uPlaylist.js) — referer đúng của trận A rất có thể
-        // KHÔNG phải referer đúng của trận B, dù cùng ghi vào 1 file nguồn.
-        // Ghi 1 giá trị duy nhất khiến /api/proxy/hls (readDetectedReferer())
-        // áp NHẦM referer của trận khác lên MỌI trận của nguồn đó — đúng
-        // triệu chứng "1 số trận/nguồn phát được, phần lớn còn lại lỗi".
-        // Sửa: lấy TOÀN BỘ referer THẬT đã dò được (mỗi trận có thể khác
-        // nhau) trong file, bỏ trùng, ghi thành mảng "referers" — phía đọc
-        // (pages/api/proxy/hls.js) thử LẦN LƯỢT từng giá trị thật này trước
-        // khi rơi về danh sách đoán tĩnh, tăng đáng kể cơ hội trúng đúng
-        // referer của CHÍNH trận đang phát. Vẫn giữ trường "referer" (giá trị
-        // đầu tiên) để tương thích ngược nếu có chỗ nào khác lỡ đọc field cũ.
-        const refererMatches = [...content.matchAll(/^#EXTVLCOPT:http-referrer=(.+)$/gm)]
-          .map((m) => m[1].trim())
-          .filter(Boolean);
-        const referers = [...new Set(refererMatches)];
-        const jsonFilename = `${source}-referer.json`;
-        if (referers.length) {
-          fs.writeFileSync(
-            path.join(OUTPUT_DIR, jsonFilename),
-            JSON.stringify({ referer: referers[0], referers, detectedAt: new Date().toISOString() }, null, 2) + '\n',
-            'utf8'
-          );
-          console.log(`[generate-playlists] ${jsonFilename}: ${referers.length} referer khác nhau (${referers.join(', ')})`);
-        } else {
-          console.log(`[generate-playlists] ${jsonFilename}: không có trận live lúc này, giữ nguyên giá trị cũ`);
-        }
-      }
     } catch (err) {
       hasError = true;
       console.error(`[generate-playlists] Lỗi khi tạo playlist nguồn "${source}":`, err.message);
