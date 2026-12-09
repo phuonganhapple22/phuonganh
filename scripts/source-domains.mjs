@@ -49,7 +49,9 @@ export const SOURCES = [
   { key: 'xoiche', brand: 'xoiche', label: 'Xôi Chè', role: 'site', envVar: 'XOICHE_DOMAIN', defaultUrl: 'https://xoiche.live', keywords: ['xoiche', 'xôi chè', 'xoi che'], candidates: ['https://xoiche.live', 'https://xoiche1.live', 'https://xoiche2.live'], autoFix: true },
   // Khán Đài TV (khandaia.one — giao diện NemBienTV): domain xoay khandai3.link -> khandai2.com -> khandaia.one.
   // Bị Cloudflare chặn HTTP thường nhưng khandaitv.service.js có trình duyệt headless dự phòng nên KHÔNG đặt plainHttp.
-  { key: 'khandaitv', brand: 'khandai', label: 'Khán Đài', role: 'site', envVar: 'KHANDAITV_DOMAIN', defaultUrl: 'https://khandaia.one', keywords: ['khandai', 'khán đài', 'khan dai', 'nembien', 'ném biên'], candidates: ['https://khandaia.one', 'https://khandai2.com', 'https://khandai3.link'], autoFix: true },
+  { key: 'khandaitv', brand: 'khandai', label: 'Khán Đài', role: 'site', envVar: 'KHANDAITV_DOMAIN', defaultUrl: 'https://khandaia.one', keywords: ['khandai', 'khán đài', 'khan dai'], candidates: ['https://khandaia.one', 'https://khandai2.com', 'https://khandai3.link'], autoFix: true },
+  // NemBienTV (nembientv.com — THÊM 09/12/2026): cùng engine với Khán Đài nhưng là nguồn RIÊNG (nembientv.service.js).
+  { key: 'nembientv', brand: 'nembien', label: 'Ném Biên', role: 'site', envVar: 'NEMBIENTV_DOMAIN', defaultUrl: 'https://nembientv.com', keywords: ['nembien', 'ném biên', 'nem bien'], candidates: ['https://nembientv.com'], autoFix: true },
   { key: 'phalang', brand: 'phalang', label: 'Phá Làng', role: 'site', envVar: 'PHALANG_DOMAIN', defaultUrl: 'https://phalang.live', keywords: ['phalang', 'phá làng', 'pha lang'], autoFix: true },
   // Chuối Chiên: code TỰ DÒ liveNN.chuoichientv.me; biến *_WATCH_DOMAIN sẽ ÉP cố định 1 domain
   // nên script KHÔNG tự ghi biến này (chỉ báo cáo).

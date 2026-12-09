@@ -1,21 +1,3 @@
-# KHAN DAI: 0 TRAN VI khandaia.one KHONG CON window.__NUXT__ — 26/11/2026 (lan 2)
-
-Log: `[khandaitv] lan 1 (https://khandaia.one): 0 tran (HTTP 200) ... khong thay window.__NUXT__ co tran`.
-
-## Nguyen nhan
-- khandaia.one (giao dien NemBienTV) khong nhung du lieu tran vao window.__NUXT__ nua; danh sach tran do trang tu tai sau bang fetch/XHR (cac tab Truc tiep / Hom nay / Ngay mai) nen cach doc cu luon ra rong.
-
-## Da sua (de len git, ghi de) — co ban sao trong folder `changed-files/`
-- `src/utils/browserFetch.js`: them `captureAllJsonViaBrowser()` — mo trang bang trinh duyet that, GOM TAT CA response JSON khop predicate (khong dung o cai dau tien), dung khi het gio hoac sau `settleMs` khong co them cai moi; neu trang khong tu goi thi thu fetch() trong trang toi cac URL doan. Khong doi cac ham cu.
-- `src/services/khandaitv.service.js`: cach 1 = bat JSON API trang tu goi (nhan dang theo HINH DANG du lieu: object co id + home_team_name + away_team_name, khong phu thuoc domain/duong dan API); cach 2 = doc window.__NUXT__ nhu cu (rut ngan 28s -> 12s, giu lam du phong). Neu bat duoc JSON nhung KHAC schema thi log in `keys=[...]` + 1 object mau + danh sach request da goi de biet dung cho can sua.
-
-## Luu y
-- Da test bang trinh duyet gia lap: (1) 2 API dung schema -> gom du tran live + sap da, link .m3u8 dung; (2) API schema la -> log chan doan day du. CHUA test voi khandaia.one that (sandbox khong truy cap duoc).
-- Neu log van ra "CO JSON nhung KHAC schema", gui lai dong log do (keys + mau) de sua normalizeMatch() cho dung schema NemBienTV.
-- Khong xoa file nao; nhip tao playlist giu 2 phut/chu ky.
-
----
-
 # THEM NGUON KHAN DAI (khandaia.one) — 26/11/2026
 
 Yeu cau: them nguon Khan Dai (https://khandaia.one/, giao dien NemBienTV) vao du an nhu 1 nguon rieng.
@@ -520,9 +502,14 @@ còn `playlistBuilder.service.js` chỉ giữ trận bắt đầu trong 72h tớ
 - Lưu ý: tên giải \"Asean Club Championship Shopee Cup\" đã test -> bộ lọc giải GIỮ (FORCE_ALLOW). Nếu trận Công an Hà Nội vs Johor DT vẫn mất, nguyên nhân
   không phải bộ lọc giải: xem log `[gavang] ... trận chưa có BLV (bị bỏ)` / `bỏ ... trận \"live\" đã quá giờ` / `KHÔNG lấy được link trận live`.
 
-## FIX 06/12/2026 — Xôi Chè không lấy được link các trận live (lần 2) + dọn project chỉ chạy trên GitHub Actions
-- `src/services/xoiche.service.js` — `tryDetailPage()` đọc trang trận theo 4 tầng (match-detail-* -> object có commentator_streams bất kỳ -> quét sâu payload -> quét thô HTML),
-  tầng nào ra link thì dừng. Lý do: site đổi cấu trúc ngày 02/12, key `match-detail-*` có thể không còn. Log ghi rõ link lấy bằng tầng nào, hoặc lý do thất bại.
-- Xóa phần không dùng (chỉ chạy bằng GitHub Actions): `pages/`, `lib/`, `styles/`, `next.config.js`, `tailwind.config.js`, `postcss.config.js`.
-  Giữ `jsconfig.json` (alias `@/` cho esbuild), `package.json`/`package-lock.json` (npm ci), `src/`, `scripts/`, `public/playlists/`.
-- (06/12/2026) Xóa `scripts/generate-playlists.js` (bản cũ gọi HTTP vào trang đã deploy, workflow không dùng) và 2 npm script `generate-playlists`, `generate-playlists:watch` trỏ tới nó.
+---
+
+# THEM NGUON NEMBIENTV (nembientv.com) — 09/12/2026
+
+Cung engine/CMS voi Khan Dai (cms-schedule.json, /api/cms-match-live, /truc-tiep/<id>?kd_source=1 -> streamUrl, CDN play.saigon8386.live) nen them lam nguon RIENG 'nembientv' (group-title "Ném Biên").
+- `src/services/nembientv.service.js` (MOI): ban sao khandaitv.service.js, doi domain mac dinh https://nembientv.com (NEMBIENTV_DOMAIN), source 'nembientv', tien to id `nb_`.
+- `src/services/playlistBuilder.service.js`, `src/utils/playerGet.js`, `pages/api/playlist/resolve.js`, `pages/index.jsx`: noi nguon moi (live + upcoming + resolve + nhan/nhom).
+- `scripts/source-domains.mjs`, `data/source-domains.txt`, `env.example`: khai bao domain; bo tu khoa 'nembien' khoi khandaitv de Check Domains khong nham 2 nguon.
+- CHUA test voi du lieu that (sandbox khong truy cap duoc nembientv.com). Neu log bao "0 tran" cho [nembientv] thi xem dong chan doan (Cloudflare / schema).
+- 1 tran co the xuat hien ca o Khan Dai va Ném Biên (cung CMS) -> hai kenh trung noi dung trong all.m3u.
+- Them Referer ung vien nembientv trong pages/api/proxy/hls.js + src/utils/m3uPlaylist.js (CDN nhan Origin/Referer https://nembientv.com/).

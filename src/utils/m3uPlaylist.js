@@ -185,6 +185,8 @@ const REFERER_CANDIDATES_BY_SOURCE = {
     null,
     `${String(process.env.XOICHE_DOMAIN || process.env.XOICHE_BASE_URL || 'https://xoiche.live').replace(/\/+$/, '')}/`
   ],
+  // NemBienTV (09/12/2026 — bắt DevTools): CDN play.saigon8386.live nhận Origin/Referer https://nembientv.com/. GIỮ ĐỒNG BỘ với hls.js.
+  nembientv: [`${String(process.env.NEMBIENTV_DOMAIN || 'https://nembientv.com').replace(/\/+$/, '')}/`, null],
   saoke: [
     // Referer/Origin thật của player (bắt từ DevTools 24/09/2026) — đặt LÊN ĐẦU.
     `${String(process.env.SAOKE_PLAYER_DOMAIN || 'https://sk.mediastation.live').replace(/\/+$/, '')}/`,
