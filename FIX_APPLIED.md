@@ -544,3 +544,11 @@ banhdatv.live chi la vo WordPress, nhung iframe https://sport99.loki888999.com/e
 - Sua: `banhdatv.service.js` gia dung luong iframe (Referer/Origin = https://banhdatv.live/), thu nhieu trang vao (/embed/truc-tiep?source=hub, /embed/truc-tiep, /), them X-Requested-With, log kem noi dung phan hoi 400/403 + co "[bi Cloudflare chan]".
 - `browserFetch.js`: ho tro BROWSER_PROXY (+ BROWSER_PROXY_AUTH) cho Chromium.
 - Neu log van bao "[bi Cloudflare chan]" o moi trang vao => IP GitHub Actions bi chan cung, can BROWSER_PROXY (IP dan cu).
+
+## Lan 3 — /live tra 400 INVALID_REQUEST (calendar-error.v1)
+- Thuc te 400 den tu ung dung (khong phai WAF) -> request toi duoc API nhung tham so/header bi chap nhan sai. Them `fetchLiveVariants()` thu lan luot nhieu dang query, nho dang chay duoc, log nguyen than 400 cua tung dang. Co the ep bang BANHDATV_LIVE_QUERY.
+- Can mau that: DevTools > Network > request /api/calendar/v1/live > copy URL day du + Request Headers.
+
+## Lan 4 — mau curl that (DevTools)
+- Moi request that deu co Referer = https://sport99.loki888999.com/embed/tran/<roomId>?source=hub (khong co cookie/header dac biet). Poll tang dan dung generation/after/since (delta), lan dau chi scope.
+- Sua: Referer + trang vao = trang embed phong mau (BANHDATV_SEED_ROOM, mac dinh 75533a57-...), thu them dang after/since. Neu /live chi tra delta, log "[banhdatv] /live thu ..." se cho biet.
