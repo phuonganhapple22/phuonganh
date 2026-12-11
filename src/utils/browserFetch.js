@@ -186,9 +186,13 @@ async function launchBrowserOnce() {
     ? chromium.args.filter((a) => !/^--(single-process|no-zygote)$/.test(a))
     : chromium.args;
 
+  // THÊM 11/12/2026: IP datacenter (GitHub Actions) hay bị WAF Cloudflare chặn cứng (Banh Da TV: 403 \"Attention Required\").
+  // Đặt BROWSER_PROXY=http://host:port (hoặc socks5://host:port) để Chromium đi qua IP dân cư/proxy; có user:pass thì đặt BROWSER_PROXY_AUTH=user:pass.
+  const proxyArg = process.env.BROWSER_PROXY ? [`--proxy-server=${process.env.BROWSER_PROXY}`] : [];
   return puppeteer.launch({
     args: [
       ...baseArgs,
+      ...proxyArg,
       '--disable-blink-features=AutomationControlled',
       // FIX (10/09/2026 — lỗi "Navigating frame was detached"): /dev/shm bị
       // giới hạn quá nhỏ trên môi trường container/serverless khiến
@@ -745,6 +749,10 @@ async function withPageSession(pageUrl, fn, opts = {}) {
     } catch { /* dùng UA mặc định */ }
     await page.setExtraHTTPHeaders({ 'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7' });
     page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    if (process.env.BROWSER_PROXY && process.env.BROWSER_PROXY_AUTH) {
+      const [username, ...pw] = process.env.BROWSER_PROXY_AUTH.split(':');
+      await page.authenticate({ username, password: pw.join(':') }).catch(() => {});
+    }
     page.on('response', (res) => {
       try {
         const t = res.request().resourceType();

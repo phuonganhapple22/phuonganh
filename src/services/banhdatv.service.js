@@ -25,6 +25,13 @@ const SNAPSHOT_TTL_MS = 25000;
 const MAX_ROOM_RESOLVE = 40;
 const BANHDA_BASE_URL = String(process.env.BANHDATV_DOMAIN || process.env.BANHDATV_BASE_URL || 'https://sport99.loki888999.com').replace(/\/+$/, '');
 const EMBED_SOURCE = process.env.BANHDATV_EMBED_SOURCE || 'hub';
+// FIX 11/12/2026 (lần 2) — trình duyệt vẫn bị "Attention Required! | Cloudflare" HTTP 403 ở trang gốc và /api/calendar/v1/live trả 400:
+// host sport99 chỉ dành để NHÚNG iframe trong banhdatv.live nên WAF chặn request không có Referer/Origin của site mẹ.
+// Giờ mọi lần mở trang + gọi API đều giả đúng luồng iframe: Referer = https://banhdatv.live/ (đổi bằng BANHDATV_PARENT_URL).
+const PARENT_URL = String(process.env.BANHDATV_PARENT_URL || 'https://banhdatv.live/').replace(/\/*$/, '/');
+// Trang để trình duyệt "đậu" (cùng origin với API). Thử lần lượt tới khi không bị 403/title Cloudflare. Thêm trang riêng: BANHDATV_ENTRY_PATHS=/a,/b
+const ENTRY_PATHS = String(process.env.BANHDATV_ENTRY_PATHS || '/embed/truc-tiep?source=hub,/embed/truc-tiep,/').split(',').map((x) => x.trim()).filter(Boolean);
+const isBlockedPage = (navStatus, title) => navStatus === 403 || navStatus === 429 || /attention required|just a moment|access denied|cloudflare/i.test(String(title || ''));
 
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36';
 
@@ -251,7 +258,7 @@ class BanhDaTvService {
   async fetchScope(scope) {
     const { data } = await client.get('/api/calendar/v1/live', {
       params: { scope },
-      headers: { Referer: `${BANHDA_BASE_URL}/` }
+      headers: { Referer: PARENT_URL, Origin: PARENT_URL.replace(/\/$/, '') }
     });
     if (typeof data === 'string') throw new Error('phản hồi không phải JSON (trang chặn/challenge)');
     return pickMatchList(data).map((m) => normalizeMatch(m, scope));
@@ -298,10 +305,30 @@ class BanhDaTvService {
     return [...byId.values()];
   }
 
-  /** Chromium: mở trang 1 lần, lấy danh sách 2 ngày + video-status các phòng live thiếu link ngay trong trang. */
+  /** Chromium: mở trang vào (giả iframe của banhdatv.live), lấy danh sách 2 ngày + video-status các phòng live thiếu link ngay trong trang. */
   async loadViaBrowser(days) {
-    return withPageSession(`${BANHDA_BASE_URL}/`, async (ctx) => {
-      const fetched = await Promise.all(days.map(async (d) => ({ d, r: await ctx.fetchJson(`/api/calendar/v1/live?scope=${d}`, { waitMs: 20000 }) })));
+    const errors = [];
+    for (const entry of ENTRY_PATHS) {
+      const entryUrl = /^https?:/i.test(entry) ? entry : `${BANHDA_BASE_URL}${entry.startsWith('/') ? '' : '/'}${entry}`;
+      try {
+        // eslint-disable-next-line no-await-in-loop
+        const matches = await this.loadViaBrowserFrom(entryUrl, days);
+        if (matches) return matches;
+      } catch (error) {
+        errors.push(`[${entryUrl}] ${error.message}`);
+        console.log(`[banhdatv] trang vào ${entryUrl} thất bại: ${error.message}`);
+      }
+    }
+    throw new Error(errors.join(' || ') || 'không có trang vào nào dùng được');
+  }
+
+  async loadViaBrowserFrom(entryUrl, days) {
+    return withPageSession(entryUrl, async (ctx) => {
+      const apiHeaders = { 'X-Requested-With': 'XMLHttpRequest' };
+      const fetched = await Promise.all(days.map(async (d) => ({
+        d,
+        r: await ctx.fetchJson(`/api/calendar/v1/live?scope=${d}`, { waitMs: 20000, referrer: entryUrl, headers: apiHeaders })
+      })));
       const byId = new Map();
       for (const { d, r } of fetched) {
         if (!r.json) continue;
@@ -310,8 +337,9 @@ class BanhDaTvService {
         for (const m of list.map((x) => normalizeMatch(x, d))) if (!byId.has(m.matchId)) byId.set(m.matchId, m);
       }
       if (!byId.size && fetched.every((f) => !f.r.json)) {
-        const detail = fetched.map(({ d, r }) => `scope ${d} -> HTTP ${r.status}${r.error ? ` (${r.error})` : ''}`).join('; ');
-        throw new Error(`trình duyệt ${BANHDA_BASE_URL}/ HTTP ${ctx.navStatus}, title "${ctx.title}": ${detail}; request thấy: ${ctx.seen.slice(0, 4).join(' | ') || 'không'}`);
+        // In kèm thân phản hồi (400/403...) để biết WAF chặn hay API đòi tham số khác.
+        const detail = fetched.map(({ d, r }) => `scope ${d} -> HTTP ${r.status}${r.error ? ` (${r.error})` : ''} body="${String(r.text || '').replace(/\s+/g, ' ').slice(0, 160)}"`).join('; ');
+        throw new Error(`trình duyệt ${entryUrl} HTTP ${ctx.navStatus}, title "${ctx.title}"${isBlockedPage(ctx.navStatus, ctx.title) ? ' [bị Cloudflare chặn]' : ''}: ${detail}; request thấy: ${ctx.seen.slice(0, 4).join(' | ') || 'không'}`);
       }
       const matches = [...byId.values()];
 
@@ -322,7 +350,7 @@ class BanhDaTvService {
         while (next < need.length) {
           const m = need[next]; next += 1;
           // eslint-disable-next-line no-await-in-loop
-          const r = await ctx.fetchJson(`/api/calendar/v1/rooms/${m.originalId}/video-status?playback=1`, { referrer: embedUrl(m.originalId), waitMs: 6000 });
+          const r = await ctx.fetchJson(`/api/calendar/v1/rooms/${m.originalId}/video-status?playback=1`, { referrer: embedUrl(m.originalId), waitMs: 6000, headers: apiHeaders });
           const urls = [...new Set(extractM3u8(r.json))];
           if (urls.length) {
             m.commentators = buildCommentators({}, m.originalId, urls);
@@ -335,7 +363,7 @@ class BanhDaTvService {
       };
       await Promise.all([worker(), worker(), worker(), worker()]);
       return matches;
-    }, { timeoutMs: 30000 });
+    }, { timeoutMs: 30000, referer: PARENT_URL });
   }
 
   /** Link phát của 1 phòng: video-status?playback=1 (axios nếu chưa bị chặn, không thì trình duyệt mở trang embed). */
@@ -344,7 +372,7 @@ class BanhDaTvService {
       try {
         const { data } = await client.get(`/api/calendar/v1/rooms/${roomId}/video-status`, {
           params: { playback: 1 },
-          headers: { Referer: embedUrl(roomId) }
+          headers: { Referer: embedUrl(roomId), Origin: BANHDA_BASE_URL }
         });
         const urls = [...new Set(extractM3u8(data))];
         if (urls.length || FETCH_MODE === 'axios') return urls;
@@ -354,9 +382,9 @@ class BanhDaTvService {
       }
     }
     return withPageSession(embedUrl(roomId), async (ctx) => {
-      const r = await ctx.fetchJson(`/api/calendar/v1/rooms/${roomId}/video-status?playback=1`, { referrer: embedUrl(roomId), waitMs: 10000 });
+      const r = await ctx.fetchJson(`/api/calendar/v1/rooms/${roomId}/video-status?playback=1`, { referrer: embedUrl(roomId), waitMs: 10000, headers: { 'X-Requested-With': 'XMLHttpRequest' } });
       return [...new Set(extractM3u8(r.json))];
-    }, { timeoutMs: 20000 });
+    }, { timeoutMs: 20000, referer: PARENT_URL });
   }
 
   async getAllMatchesByTab(tab, sport = 'all') {
@@ -406,7 +434,7 @@ class BanhDaTvService {
       // 3) Dự phòng: để player trang embed tự gọi m3u8 rồi bắt request bằng Chromium (như Khán Đài).
       if (!urls.length) {
         try {
-          const { found } = await captureM3u8ViaBrowser(embedUrl(roomId), { referer: `${BANHDA_BASE_URL}/`, timeoutMs: 14000 });
+          const { found } = await captureM3u8ViaBrowser(embedUrl(roomId), { referer: PARENT_URL, timeoutMs: 14000 });
           urls = [...new Set(found.filter((f) => f.status === null || f.status === undefined || f.status < 400).map((f) => f.url))];
         } catch (e) { console.log(`[banhdatv] bắt m3u8 ${roomId}: ${e.message}`); }
       }

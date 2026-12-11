@@ -536,3 +536,11 @@ banhdatv.live chi la vo WordPress, nhung iframe https://sport99.loki888999.com/e
 - CHUA test voi du lieu that (sandbox khong truy cap duoc host sport99; chua co mau JSON cua /live va /video-status). Phan doc JSON viet tong quat — neu log bao "0 tran" cho [banhdatv] thi gui 1 mau JSON de chinh pickMatchList()/normalizeMatch().
 - (11/12/2026, sau khi co mau JSON that schema calendar-public.v1) `banhdatv.service.js`: doc dung field planned_match_id, home_name/away_name, kickoff_utc, score{home,away}, clock.display, media{state,playback_path}, commentator_name, *_badge_url (duong dan tuong doi -> noi voi host sport99). Da test voi mau that: ten tran/ti so/gio/link m3u8/Referer ra dung.
 - CON THIEU: mau JSON ban DAY DU cua /live?scope=... (khong kem generation) — da thay moi ban delta (fixture_patches). Neu ban day du dung key khac van duoc quet de quy, nhung nen xac nhan khi chay that.
+
+---
+
+# FIX BANH DA TV 403 / 400 (lan 2) — 11/12/2026
+- Loi: trinh duyet vao sport99.loki888999.com bi "Attention Required! | Cloudflare" (403), /api/calendar/v1/live?scope=... tra 400.
+- Sua: `banhdatv.service.js` gia dung luong iframe (Referer/Origin = https://banhdatv.live/), thu nhieu trang vao (/embed/truc-tiep?source=hub, /embed/truc-tiep, /), them X-Requested-With, log kem noi dung phan hoi 400/403 + co "[bi Cloudflare chan]".
+- `browserFetch.js`: ho tro BROWSER_PROXY (+ BROWSER_PROXY_AUTH) cho Chromium.
+- Neu log van bao "[bi Cloudflare chan]" o moi trang vao => IP GitHub Actions bi chan cung, can BROWSER_PROXY (IP dan cu).
