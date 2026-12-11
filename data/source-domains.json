@@ -72,6 +72,13 @@
       "status": "alive",
       "from": "mặc định"
     },
+    "banhdatv": {
+      "url": "https://sport99.loki888999.com",
+      "envVar": "BANHDATV_DOMAIN",
+      "role": "site",
+      "status": "alive",
+      "from": "mặc định"
+    },
     "phalang": {
       "url": "https://phalang.com",
       "envVar": "PHALANG_DOMAIN",

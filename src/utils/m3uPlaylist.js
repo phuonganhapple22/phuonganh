@@ -187,6 +187,9 @@ const REFERER_CANDIDATES_BY_SOURCE = {
   ],
   // NemBienTV (09/12/2026 — bắt DevTools): CDN play.saigon8386.live nhận Origin/Referer https://nembientv.com/. GIỮ ĐỒNG BỘ với hls.js.
   nembientv: [`${String(process.env.NEMBIENTV_DOMAIN || 'https://nembientv.com').replace(/\/+$/, '')}/`, null],
+  // Bánh Đa TV (11/12/2026 — bắt DevTools): CDN sport99.loki888999.com nhận Referer = URL trang embed của phòng
+  // (https://<sport99>/embed/tran/<roomId>?source=hub) — banhdatv.service.js đã gắn thẳng vào stream.referer; đây chỉ là dự phòng.
+  banhdatv: [`${String(process.env.BANHDATV_DOMAIN || process.env.BANHDATV_BASE_URL || 'https://sport99.loki888999.com').replace(/\/+$/, '')}/`, null],
   saoke: [
     // Referer/Origin thật của player (bắt từ DevTools 24/09/2026) — đặt LÊN ĐẦU.
     `${String(process.env.SAOKE_PLAYER_DOMAIN || 'https://sk.mediastation.live').replace(/\/+$/, '')}/`,

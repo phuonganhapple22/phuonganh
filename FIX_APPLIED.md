@@ -524,3 +524,15 @@ Pipeline thuc te chi can scripts/ + src/ + data/ (da kiem tra chuoi import cua g
 - `scripts/generate-playlists-standalone.mjs`: bo PROXY_BASE_URL + sinh "-proxy.m3u" + ghi "<nguon>-referer.json" (chi dung cho proxy HLS).
 - `.github/workflows/validate-and-generate.yml`: bo bien PROXY_BASE_URL. `env.example`: bo huong dan Vercel/VPS/Docker. `package.json`: bo scripts dev/build/start/generate-playlists.
 - Referer ung vien trong src/utils/m3uPlaylist.js GIU NGUYEN (playlist tinh van dung).
+
+---
+
+# THEM NGUON BANH DA TV (banhdatv.live) — 11/12/2026
+
+banhdatv.live chi la vo WordPress, nhung iframe https://sport99.loki888999.com/embed/truc-tiep. API + CDN that nam o host sport99 (/api/calendar/v1/live, /rooms/<id>/video-status, /media/calendar/.../index.m3u8, CDN doi Referer = URL trang embed cua phong).
+- `src/services/banhdatv.service.js`: da co san, nay duoc NOI vao pipeline (source 'banhdatv', tien to id `bd_`, group-title "Bánh Đa").
+- `src/services/playlistBuilder.service.js`, `src/utils/playerGet.js`: live + upcoming + resolve + nhan/nhom/cong tat.
+- `src/utils/m3uPlaylist.js`: Referer du phong banhdatv. `scripts/source-domains.mjs`, `data/source-domains.*`, `env.example`: khai bao domain (BANHDATV_DOMAIN).
+- CHUA test voi du lieu that (sandbox khong truy cap duoc host sport99; chua co mau JSON cua /live va /video-status). Phan doc JSON viet tong quat — neu log bao "0 tran" cho [banhdatv] thi gui 1 mau JSON de chinh pickMatchList()/normalizeMatch().
+- (11/12/2026, sau khi co mau JSON that schema calendar-public.v1) `banhdatv.service.js`: doc dung field planned_match_id, home_name/away_name, kickoff_utc, score{home,away}, clock.display, media{state,playback_path}, commentator_name, *_badge_url (duong dan tuong doi -> noi voi host sport99). Da test voi mau that: ten tran/ti so/gio/link m3u8/Referer ra dung.
+- CON THIEU: mau JSON ban DAY DU cua /live?scope=... (khong kem generation) — da thay moi ban delta (fixture_patches). Neu ban day du dung key khac van duoc quet de quy, nhung nen xac nhan khi chay that.
