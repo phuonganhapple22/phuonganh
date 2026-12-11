@@ -1,4 +1,5 @@
 import { createHttpClient } from '@/src/utils/httpClient';
+import { withPageSession, captureM3u8ViaBrowser } from '@/src/utils/browserFetch';
 
 // THÊM NGUỒN BÁNH ĐA TV (11/12/2026 — theo yêu cầu, bắt DevTools).
 // Trang xem là embed: https://sport99.loki888999.com/embed/tran/<roomId>?source=hub
@@ -14,6 +15,14 @@ import { createHttpClient } from '@/src/utils/httpClient';
 // (cũ) lúc viết chưa có mẫu JSON phản hồi của /live và /video-status (chỉ có log request),
 // nên phần đọc dữ liệu viết TỔNG QUÁT (dò nhiều tên field thường gặp, quét đệ quy tìm link .m3u8).
 // Khi có mẫu JSON thật, chỉ cần chỉnh pickMatchList() / normalizeMatch() / extractM3u8() bên dưới.
+// FIX 11/12/2026 — "Request failed with status code 403": host sport99 chặn request kiểu axios từ IP GitHub Actions (WAF).
+// Giống Khán Đài / Gió Vàng: dùng Chromium headless thật (browserFetch.withPageSession) — mở trang 1 lần rồi gọi
+// /api/calendar/v1/live và /rooms/<id>/video-status NGAY TRONG TRANG (cùng origin). BANHDATV_FETCH_MODE:
+//   auto (mặc định) = thử axios 1 lần, nếu bị chặn thì nhớ 30 phút và chuyển hẳn sang trình duyệt; browser = luôn trình duyệt; axios = chỉ axios.
+const FETCH_MODE = String(process.env.BANHDATV_FETCH_MODE || 'auto').toLowerCase();
+const AXIOS_BLOCK_MS = 30 * 60 * 1000;
+const SNAPSHOT_TTL_MS = 25000;
+const MAX_ROOM_RESOLVE = 40;
 const BANHDA_BASE_URL = String(process.env.BANHDATV_DOMAIN || process.env.BANHDATV_BASE_URL || 'https://sport99.loki888999.com').replace(/\/+$/, '');
 const EMBED_SOURCE = process.env.BANHDATV_EMBED_SOURCE || 'hub';
 
@@ -31,7 +40,7 @@ const client = createHttpClient(
     },
     timeout: 10000
   },
-  { maxAttempts: 3, retryDelayMs: 1000 }
+  { maxAttempts: 1, retryDelayMs: 500 }
 );
 
 const embedUrl = (roomId) => `${BANHDA_BASE_URL}/embed/tran/${roomId}?source=${EMBED_SOURCE}`;
@@ -244,12 +253,41 @@ class BanhDaTvService {
       params: { scope },
       headers: { Referer: `${BANHDA_BASE_URL}/` }
     });
+    if (typeof data === 'string') throw new Error('phản hồi không phải JSON (trang chặn/challenge)');
     return pickMatchList(data).map((m) => normalizeMatch(m, scope));
   }
 
+  /** Danh sách trận (hôm nay + ngày mai), dùng chung 1 kết quả trong SNAPSHOT_TTL_MS cho cả tab live lẫn upcoming. */
   async fetchAllMatches() {
-    // hôm nay + ngày mai (trận sắp đá trong 24h); lỗi 1 ngày không làm mất ngày kia
+    if (this.snapshot && Date.now() - this.snapshot.at < SNAPSHOT_TTL_MS) return this.snapshot.matches;
+    if (!this.snapshotPromise) {
+      this.snapshotPromise = this.loadAll()
+        .then((matches) => { this.snapshot = { at: Date.now(), matches }; return matches; })
+        .finally(() => { this.snapshotPromise = null; });
+    }
+    return this.snapshotPromise;
+  }
+
+  axiosUsable() {
+    return FETCH_MODE === 'axios' || (FETCH_MODE === 'auto' && Date.now() >= (this.axiosBlockedUntil || 0));
+  }
+
+  async loadAll() {
     const days = [todayVN(0), todayVN(1)];
+    if (this.axiosUsable()) {
+      try {
+        return await this.loadViaAxios(days);
+      } catch (error) {
+        if (FETCH_MODE === 'axios') throw error;
+        this.axiosBlockedUntil = Date.now() + AXIOS_BLOCK_MS;
+        console.log(`[banhdatv] axios bị chặn (${error.message}) -> chuyển sang trình duyệt Chromium (nhớ ${AXIOS_BLOCK_MS / 60000} phút)`);
+      }
+    }
+    return this.loadViaBrowser(days);
+  }
+
+  async loadViaAxios(days) {
+    // hôm nay + ngày mai (trận sắp đá trong 24h); lỗi 1 ngày không làm mất ngày kia
     const results = await Promise.allSettled(days.map((d) => this.fetchScope(d)));
     const byId = new Map();
     for (const r of results) {
@@ -260,13 +298,65 @@ class BanhDaTvService {
     return [...byId.values()];
   }
 
-  /** Link phát của 1 phòng: ưu tiên video-status?playback=1, rơi về link đã có trong danh sách. */
+  /** Chromium: mở trang 1 lần, lấy danh sách 2 ngày + video-status các phòng live thiếu link ngay trong trang. */
+  async loadViaBrowser(days) {
+    return withPageSession(`${BANHDA_BASE_URL}/`, async (ctx) => {
+      const fetched = await Promise.all(days.map(async (d) => ({ d, r: await ctx.fetchJson(`/api/calendar/v1/live?scope=${d}`, { waitMs: 20000 }) })));
+      const byId = new Map();
+      for (const { d, r } of fetched) {
+        if (!r.json) continue;
+        const list = pickMatchList(r.json);
+        if (!list.length && r.text.length > 2) console.log(`[banhdatv] trình duyệt: scope ${d} có JSON nhưng không nhận ra trận nào (khoá gốc: ${Object.keys(r.json || {}).slice(0, 8).join(',') || 'mảng'})`);
+        for (const m of list.map((x) => normalizeMatch(x, d))) if (!byId.has(m.matchId)) byId.set(m.matchId, m);
+      }
+      if (!byId.size && fetched.every((f) => !f.r.json)) {
+        const detail = fetched.map(({ d, r }) => `scope ${d} -> HTTP ${r.status}${r.error ? ` (${r.error})` : ''}`).join('; ');
+        throw new Error(`trình duyệt ${BANHDA_BASE_URL}/ HTTP ${ctx.navStatus}, title "${ctx.title}": ${detail}; request thấy: ${ctx.seen.slice(0, 4).join(' | ') || 'không'}`);
+      }
+      const matches = [...byId.values()];
+
+      // Trận live mà danh sách chưa kèm link -> hỏi video-status từng phòng ngay trong trang này (4 luồng song song).
+      const need = matches.filter((m) => m.status.isLive && !m.commentators.length).slice(0, MAX_ROOM_RESOLVE);
+      let next = 0;
+      const worker = async () => {
+        while (next < need.length) {
+          const m = need[next]; next += 1;
+          // eslint-disable-next-line no-await-in-loop
+          const r = await ctx.fetchJson(`/api/calendar/v1/rooms/${m.originalId}/video-status?playback=1`, { referrer: embedUrl(m.originalId), waitMs: 6000 });
+          const urls = [...new Set(extractM3u8(r.json))];
+          if (urls.length) {
+            m.commentators = buildCommentators({}, m.originalId, urls);
+            m.streamers = m.commentators;
+            m.streamUrl = m.commentators[0].streamUrl;
+            m.stream.streamerName = m.commentators[0].name;
+          }
+          m.streamsChecked = true;
+        }
+      };
+      await Promise.all([worker(), worker(), worker(), worker()]);
+      return matches;
+    }, { timeoutMs: 30000 });
+  }
+
+  /** Link phát của 1 phòng: video-status?playback=1 (axios nếu chưa bị chặn, không thì trình duyệt mở trang embed). */
   async resolveRoomStreams(roomId) {
-    const { data } = await client.get(`/api/calendar/v1/rooms/${roomId}/video-status`, {
-      params: { playback: 1 },
-      headers: { Referer: embedUrl(roomId) }
-    });
-    return [...new Set(extractM3u8(data))];
+    if (this.axiosUsable()) {
+      try {
+        const { data } = await client.get(`/api/calendar/v1/rooms/${roomId}/video-status`, {
+          params: { playback: 1 },
+          headers: { Referer: embedUrl(roomId) }
+        });
+        const urls = [...new Set(extractM3u8(data))];
+        if (urls.length || FETCH_MODE === 'axios') return urls;
+      } catch (error) {
+        if (FETCH_MODE === 'axios') throw error;
+        this.axiosBlockedUntil = Date.now() + AXIOS_BLOCK_MS;
+      }
+    }
+    return withPageSession(embedUrl(roomId), async (ctx) => {
+      const r = await ctx.fetchJson(`/api/calendar/v1/rooms/${roomId}/video-status?playback=1`, { referrer: embedUrl(roomId), waitMs: 10000 });
+      return [...new Set(extractM3u8(r.json))];
+    }, { timeoutMs: 20000 });
   }
 
   async getAllMatchesByTab(tab, sport = 'all') {
@@ -279,7 +369,7 @@ class BanhDaTvService {
 
       // Trận đang live mà danh sách chưa kèm link -> hỏi video-status từng phòng (tối đa 40).
       if (tab === 'live') {
-        const need = filtered.filter((m) => !m.commentators.length).slice(0, 40);
+        const need = filtered.filter((m) => !m.commentators.length && !m.streamsChecked).slice(0, MAX_ROOM_RESOLVE);
         await Promise.all(need.map(async (m) => {
           try {
             const urls = await this.resolveRoomStreams(m.originalId);
@@ -295,7 +385,7 @@ class BanhDaTvService {
       }
       return { matches: filtered, hasMore: false, totalCount: filtered.length };
     } catch (error) {
-      console.error(`Error fetching BanhDaTV tab ${tab}:`, error.message);
+      console.error(`[banhdatv] Error fetching BanhDaTV tab ${tab}: ${error.message}`);
       return { matches: [], hasMore: false, totalCount: 0 };
     }
   }
@@ -303,19 +393,27 @@ class BanhDaTvService {
   async getStreamLinks(matchId) {
     try {
       const roomId = String(matchId).replace(/^bd_/, '');
+      // 1) Đã có link từ lượt quét danh sách vừa rồi -> dùng luôn, khỏi mở thêm trình duyệt.
+      if (this.snapshot && Date.now() - this.snapshot.at < 60000) {
+        const hit = this.snapshot.matches.find((m) => m.originalId === roomId);
+        if (hit?.commentators?.length) return mapStreams(hit);
+      }
+      // 2) video-status.
       let urls = [];
       try {
         urls = await this.resolveRoomStreams(roomId);
-      } catch { /* thử tiếp bằng danh sách */ }
+      } catch (e) { console.log(`[banhdatv] video-status ${roomId}: ${e.message}`); }
+      // 3) Dự phòng: để player trang embed tự gọi m3u8 rồi bắt request bằng Chromium (như Khán Đài).
       if (!urls.length) {
-        const all = await this.fetchAllMatches();
-        const match = all.find((m) => m.originalId === roomId);
-        if (match?.commentators?.length) return mapStreams(match);
+        try {
+          const { found } = await captureM3u8ViaBrowser(embedUrl(roomId), { referer: `${BANHDA_BASE_URL}/`, timeoutMs: 14000 });
+          urls = [...new Set(found.filter((f) => f.status === null || f.status === undefined || f.status < 400).map((f) => f.url))];
+        } catch (e) { console.log(`[banhdatv] bắt m3u8 ${roomId}: ${e.message}`); }
       }
       if (!urls.length) return [];
       return mapStreams({ commentators: buildCommentators({}, roomId, urls) });
     } catch (error) {
-      console.error('Error fetching BanhDaTV stream links:', error.message);
+      console.error('[banhdatv] Error fetching BanhDaTV stream links:', error.message);
       return [];
     }
   }

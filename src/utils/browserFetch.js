@@ -724,6 +724,71 @@ async function captureM3u8ViaBrowser(url, opts = {}) {
   }
 }
 
+/**
+ * THÊM 11/12/2026 (nguồn Bánh Đa TV bị 403 khi gọi axios): mở 1 tab Chromium thật vào `pageUrl` (qua WAF/JS challenge),
+ * rồi cho `fn(ctx)` gọi API NGAY TRONG TRANG (fetch cùng origin, kèm cookie/UA của trình duyệt) — nhiều lời gọi chỉ tốn 1 lần mở trang.
+ *   ctx.fetchJson(url, { headers, credentials, referrer, waitMs, intervalMs }) -> { status, json, text, error }
+ *     tự thử lại mỗi intervalMs tới waitMs khi gặp 403/5xx/trang challenge (HTML thay vì JSON) hoặc "Execution context was destroyed";
+ *     404/400 trả về ngay (không retry).
+ *   ctx.seen: các request xhr/fetch trang đã gọi (để chẩn đoán); ctx.navStatus / ctx.title: HTTP status + <title> của trang.
+ */
+async function withPageSession(pageUrl, fn, opts = {}) {
+  const { timeoutMs = 30000, referer } = opts;
+  const sleepMs = (ms) => new Promise((r) => setTimeout(r, ms));
+  const browser = await getBrowser();
+  const page = await browser.newPage();
+  const seen = [];
+  try {
+    try {
+      const real = await browser.userAgent();
+      await page.setUserAgent(String(real).replace(/HeadlessChrome/i, 'Chrome'));
+    } catch { /* dùng UA mặc định */ }
+    await page.setExtraHTTPHeaders({ 'Accept-Language': 'vi-VN,vi;q=0.9,en-US;q=0.8,en;q=0.7' });
+    page.on('dialog', (d) => d.dismiss().catch(() => {}));
+    page.on('response', (res) => {
+      try {
+        const t = res.request().resourceType();
+        if ((t === 'xhr' || t === 'fetch') && seen.length < 40) seen.push(`${res.status()} ${res.url().slice(0, 140)}`);
+      } catch { /* bỏ qua */ }
+    });
+    let navStatus = 0;
+    try {
+      const resp = await page.goto(pageUrl, { waitUntil: 'domcontentloaded', timeout: timeoutMs, ...(referer ? { referer } : {}) });
+      navStatus = resp?.status() || 0;
+    } catch { /* goto lỗi/timeout (Cloudflare tự chuyển trang...) — vẫn thử fetch trong trang bên dưới */ }
+    const title = await page.title().catch(() => '');
+
+    const fetchJson = async (target, o = {}) => {
+      const { headers = null, credentials = 'same-origin', referrer = null, waitMs = 15000, intervalMs = 1500 } = o;
+      const deadline = Date.now() + waitMs;
+      let last = { status: 0, text: '', error: '' };
+      for (;;) {
+        try {
+          const r = await page.evaluate(async (t, h, c, ref) => {
+            const res = await fetch(t, { credentials: c, headers: { Accept: 'application/json', ...(h || {}) }, ...(ref ? { referrer: ref } : {}) });
+            return { status: res.status, text: await res.text() };
+          }, target, headers, credentials, referrer);
+          last = { ...r, error: '' };
+          if (r.status >= 200 && r.status < 300) {
+            try { return { status: r.status, json: JSON.parse(r.text), text: r.text, error: '' }; } catch { last.error = 'phản hồi không phải JSON (có thể trang challenge)'; }
+          } else if (r.status === 404 || r.status === 400) {
+            return { status: r.status, json: null, text: r.text, error: '' };
+          }
+        } catch (e) {
+          last = { status: 0, text: '', error: String(e?.message || e).slice(0, 100) };
+        }
+        if (Date.now() + intervalMs > deadline) break;
+        await sleepMs(intervalMs);
+      }
+      return { status: last.status, json: null, text: last.text, error: last.error };
+    };
+
+    return await fn({ page, seen, navStatus, title, fetchJson });
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 // FIX (03/12/2026 - "The hosted runner lost communication with the server" sau ~4h52p): Chrome ro ri
 // RAM/CPU dan trong job chay hang gio -> runner bi bo doi tai nguyen, mat ket noi, job chet dot ngot.
 // killBrowser(): dong han trinh duyet dung chung (co han 5s) roi SIGKILL de chac chan khong con tien trinh
@@ -754,6 +819,7 @@ async function killBrowser() {
 module.exports = {
   captureM3u8ViaBrowser,
   captureJsonViaBrowser,
+  withPageSession,
   fetchRenderedHtml,
   fetchApiViaBrowser,
   fetchPageGlobal,
