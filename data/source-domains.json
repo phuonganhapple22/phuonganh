@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-11T07:14:28.191Z",
+  "updatedAt": "2026-12-11T10:04:17.449Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.hair",
@@ -41,7 +41,7 @@
       "url": "https://xoilac365xk.co",
       "envVar": "XOILAC_DOMAIN",
       "role": "site",
-      "status": "moved",
+      "status": "alive",
       "from": "SOURCE_DOMAINS"
     },
     "xoigac": {
@@ -84,7 +84,8 @@
       "envVar": "CHUOICHIENTV_WATCH_DOMAIN",
       "role": "site",
       "status": "moved",
-      "from": "mặc định"
+      "from": "mặc định",
+      "found": "https://live14.chuoichientv.me"
     },
     "chuoichientv-player": {
       "url": "https://live.chuoichien.tv",
@@ -165,13 +166,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-10-19T12:42:55.425Z",
-      "source": "saoke",
-      "from": "https://vip3.saoketv40.xyz",
-      "to": "https://vip3.saoketv40.xyz",
-      "via": "chuyển hướng của chính trang"
-    },
     {
       "at": "2026-10-19T12:42:55.425Z",
       "source": "xoilac",
@@ -1564,6 +1558,13 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-11T10:04:17.449Z",
+      "source": "chuoichientv",
+      "from": "https://live05.chuoichientv.me",
+      "to": "https://live05.chuoichientv.me",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn)"
     }
   ]
 }
