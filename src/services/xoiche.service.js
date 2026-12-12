@@ -543,6 +543,62 @@ async function fetchDayRaw(base, date) {
   return out;
 }
 
+
+// FIX (12/12/2026 — "Xôi Chè không hiển thị nhiều trận hôm nay"): trang xoiche.live giờ tự tải danh sách trận bằng
+//   GET /api/matches/?ordering=smart&page_size=24&page=1&site=xoiche&has_commentator=true&exclude_finished=true&fields=card
+// (xem capture curl). Đây là danh sách ĐẦY ĐỦ trận đang live + sắp đá có BLV (server đã lọc BLV/chưa kết thúc), có phân trang.
+// Bản cũ chỉ dùng ?date= (hôm nay/hôm qua, tối đa vài trang, tự lọc BLV) hoặc vài thẻ "Tâm điểm" nên thiếu nhiều trận.
+// Giờ lấy hết các trang của endpoint này (theo `next`/`count`), KHÔNG lọc lại theo BLV vì `fields=card` có thể không kèm
+// commentator_streams (trận live thiếu link vẫn đi tiếp qua resolveMissingLinks nhờ cờ __noBlvField).
+// Env: XOICHE_SMART=0 (tắt), XOICHE_SMART_PAGE_SIZE (mặc định 24), XOICHE_SMART_MAX_PAGES (mặc định 12).
+const SMART_ENABLED = process.env.XOICHE_SMART !== '0';
+const SMART_PAGE_SIZE = intEnv('XOICHE_SMART_PAGE_SIZE', 24, 1);
+const SMART_MAX_PAGES = intEnv('XOICHE_SMART_MAX_PAGES', 12, 1);
+const smartPath = (page) => `/api/matches/?ordering=smart&page_size=${SMART_PAGE_SIZE}&page=${page}&site=xoiche&has_commentator=true&exclude_finished=true&fields=card`;
+
+function markSmart(list) {
+  return list.map((r) => { if (r && typeof r === 'object' && !hasStreamsField(r)) r.__noBlvField = true; return r; });
+}
+
+async function fetchSmartPage(base, page) {
+  const { data } = await apiClient.get(`${base}${smartPath(page)}`, { headers: { Referer: `${base}/`, 'Content-Type': 'application/json' } });
+  const body = typeof data === 'string' ? JSON.parse(data) : data;
+  const results = Array.isArray(body) ? body : body?.results;
+  if (!Array.isArray(results)) throw new Error('response không phải JSON danh sách trận');
+  return { results, count: Number(body?.count) || 0, next: Array.isArray(body) ? null : body?.next };
+}
+
+let smartCache = { at: 0, raw: [], pending: null };
+
+async function fetchSmartRaw(base) {
+  if (!SMART_ENABLED) return [];
+  if (smartCache.raw.length && Date.now() - smartCache.at < 30000) return smartCache.raw;
+  if (smartCache.pending) return smartCache.pending;
+  smartCache.pending = (async () => {
+    const out = [];
+    try {
+      const first = await fetchSmartPage(base, 1);
+      out.push(...first.results);
+      const size = first.results.length || SMART_PAGE_SIZE;
+      const totalPages = first.count ? Math.min(Math.ceil(first.count / size), SMART_MAX_PAGES) : (first.next ? SMART_MAX_PAGES : 1);
+      const pages = [];
+      for (let p = 2; p <= totalPages; p++) pages.push(p);
+      for (let i = 0; i < pages.length; i += 4) {
+        const res = await Promise.all(pages.slice(i, i + 4).map((p) => fetchSmartPage(base, p).catch((e) => { console.error(`[xoiche] smart trang ${p}: ${e.message}`); return null; })));
+        for (const b of res) if (b) out.push(...b.results);
+      }
+      console.log(`[xoiche] smart (has_commentator, chưa kết thúc): ${out.length} trận / count ${first.count} (${totalPages} trang)`);
+    } catch (error) {
+      console.error(`[xoiche] smart lỗi: ${error.message}${error?.response?.status ? ` (HTTP ${error.response.status})` : ''}`);
+    }
+    // Rỗng (site chặn 1 lần) -> giữ cache cũ tối đa 10 phút.
+    const keep = out.length ? markSmart(out) : (Date.now() - smartCache.at < 600000 ? smartCache.raw : []);
+    smartCache = { at: out.length ? Date.now() : smartCache.at, raw: keep, pending: null };
+    return keep;
+  })().catch((e) => { smartCache.pending = null; return smartCache.raw; });
+  return smartCache.pending;
+}
+
 let scheduleCache = { at: 0, raw: [], pending: null };
 
 async function fetchScheduleRaw(base) {
@@ -852,6 +908,7 @@ async function fetchRawViaBrowserCapture(base) {
     return false; // luôn false để gom HẾT các JSON dạng danh sách trận, không dừng ở cái đầu tiên
   };
   const pageFetchUrls = [];
+  if (SMART_ENABLED) for (let pg = 1; pg <= 4; pg++) pageFetchUrls.push(`${base}${smartPath(pg)}`);
   for (const d of [vnDate(0), vnDate(-1)]) {
     for (const pg of d === vnDate(0) ? [1, 2, 3] : [1]) pageFetchUrls.push(`${base}/api/matches/?date=${d}${pg > 1 ? `&page=${pg}` : ''}`);
   }
@@ -865,7 +922,9 @@ async function fetchRawViaBrowserCapture(base) {
     // Trang còn nhận dữ liệu qua WebSocket (wss://sin.khoga.space/ws/live/football/) — bắt luôn các frame JSON.
     captureWs: true
   });
-  const raw = pickRawWithBlv(collected.flatMap((c) => c.list));
+  const isSmartUrl = (u) => /has_commentator=true/.test(String(u || '')) && /ordering=smart/.test(String(u || ''));
+  const smartRaw = markSmart(collected.filter((c) => isSmartUrl(c.url)).flatMap((c) => c.list));
+  const raw = mergeRaw(pickRawWithBlv(collected.filter((c) => !isSmartUrl(c.url)).flatMap((c) => c.list)), smartRaw);
   const apis = [...new Set(collected.map((c) => `${c.n} trận ← ${c.url.replace(base, '').slice(0, 90)}`))].slice(0, 5).join(' ; ');
   const note = `trình duyệt bắt ${collected.length} JSON dạng trận (${apis || 'không có'}) -> ${raw.length} trận có BLV/live; HTTP ${navStatus}, title "${title}"; request thấy: ${(seen || []).slice(0, 6).join(' | ') || 'không'}`;
   return { raw, note };
@@ -913,6 +972,15 @@ function parseFeaturedCards(html) {
 /** Dự phòng khi danh sách trên trang chủ rỗng (xem chú thích FIX 02/12/2026 phía trên). */
 async function withApiFallback(base, raw) {
   if (raw && raw.length) return raw;
+  try {
+    const smart = await fetchSmartRaw(base);
+    if (smart.length) {
+      lastParseNote += ` | API smart (axios): ${smart.length} trận`;
+      return smart;
+    }
+  } catch (error) {
+    lastParseNote += ` | API smart lỗi: ${error.message}`;
+  }
   try {
     const lists = await Promise.all([vnDate(0), vnDate(-1)].map((date) => fetchDayRaw(base, date)));
     const merged = pickRawWithBlv(lists.flat());
@@ -989,8 +1057,9 @@ class XoicheService {
         if (!raw.length) throw new Error(`rawMatches rỗng (${lastParseNote})`);
         preferredBase = base;
         const extra = await fetchScheduleRaw(base);
-        console.log(`[xoiche] OK ${base} (axios): ${raw.length} trận trang chủ + ${extra.length} trận lịch các ngày sau`);
-        const merged = mergeRaw(raw, extra);
+        const smart = await fetchSmartRaw(base);
+        console.log(`[xoiche] OK ${base} (axios): ${raw.length} trận trang chủ + ${smart.length} trận smart + ${extra.length} trận lịch các ngày sau`);
+        const merged = mergeRaw(mergeRaw(raw, smart), extra);
         normalizeAndReport(merged);
         await resolveMissingLinks(merged, base);
         return buildMatches(merged, base);
@@ -1009,7 +1078,8 @@ class XoicheService {
           if (!raw.length) throw new Error(`rawMatches rỗng (${lastParseNote})`);
           preferredBase = base;
           const extra = await fetchScheduleRaw(base);
-          const merged = mergeRaw(raw, extra);
+          const smart = await fetchSmartRaw(base);
+          const merged = mergeRaw(mergeRaw(raw, smart), extra);
           normalizeAndReport(merged);
           await resolveMissingLinks(merged, base);
           return buildMatches(merged, base);

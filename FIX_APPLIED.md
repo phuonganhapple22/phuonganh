@@ -561,3 +561,25 @@ Yeu cau: xoa nguon SportlinkTV khoi du an.
 - `src/utils/playerGet.js`: bo sportlinktv khoi SOURCE_LABELS, SOURCE_SHORT, SOURCE_GROUP_ORDER, SOURCE_TOGGLE_LIST.
 - `scripts/source-domains.mjs`, `data/source-domains.txt`, `data/source-domains.json`: bo muc `sportlinktv-data`.
 - Co the xoa bien SPORTLINKTV_* trong secrets/env neu da dat.
+
+---
+
+# FIX XOI CHE THIEU TRAN HOM NAY — 12/12/2026
+
+Loi: nguon Xoi Che khong hien nhieu tran thi dau hom nay.
+
+## Nguyen nhan
+- Trang xoiche.live gio tu tai danh sach tran bang
+  `GET /api/matches/?ordering=smart&page_size=24&page=N&site=xoiche&has_commentator=true&exclude_finished=true&fields=card`
+  (xem capture curl) — day la danh sach day du tran dang live + sap da co BLV, co phan trang.
+- Code cu khong dung endpoint nay: chi dung `?date=` (hom nay/hom qua, loc BLV phia client, trinh duyet chi lay 3 trang) hoac vai the "Tam diem" trong HTML nen thieu nhieu tran.
+
+## Da sua — `src/services/xoiche.service.js`
+- Them `fetchSmartRaw()` lay het cac trang cua endpoint tren (theo `count`/`next`, 4 trang song song, cache 30s, giu cache cu toi da 10 phut neu site chan 1 lan). Khong loc lai theo BLV vi `fields=card` co the khong kem commentator_streams; tran live thieu link duoc danh dau `__noBlvField` de `resolveMissingLinks` tu lay link.
+- Gop ket qua smart vao ca luot axios lan luot trinh duyet (`mergeRaw(trang chu, smart, lich cac ngay sau)`); trinh duyet cung fetch 4 trang smart ngay trong trang.
+- `withApiFallback`: khi trang chu rong thi thu smart truoc, roi moi toi `?date=`.
+- Bien moi (tuy chon): `XOICHE_SMART=0` (tat), `XOICHE_SMART_PAGE_SIZE` (mac dinh 24), `XOICHE_SMART_MAX_PAGES` (mac dinh 12).
+
+## Luu y
+- CHUA test voi du lieu that (sandbox khong truy cap duoc xoiche.live). Xem log workflow dong `[xoiche] smart ...` de biet lay duoc bao nhieu tran / count.
+- Neu van thieu tran, xem dong `[leagueFilter:xoiche] bo N tran giai nho` — bo loc giai nho (leagueFilter) co the dang loai bot tran; chinh bang LEAGUE_ALLOW.
