@@ -174,11 +174,11 @@ const REFERER_CANDIDATES_BY_SOURCE = {
     'https://xoilacxcw.tv/',
     null
   ],
-  // Xoigac TV (04/10/2026): request m3u8 thật tới AWS IVS (*.playlist.live-video.net)
-  // KHÔNG gửi Referer -> thử không Referer trước, site sau (phòng /hls/<id> trên site đòi Referer).
+  // Xoigac TV (12/12/2026 — bắt DevTools, site đổi sang Coichua TV): CDN dah1.flyzjg.com/live/<id>.m3u8 (HLS công khai, không token trong URL)
+  // được trình duyệt gọi với Referer https://xoigac.top/ + Origin https://xoigac.top -> gửi Referer site TRƯỚC, không Referer là dự phòng.
   xoigac: [
-    null,
-    `${String(process.env.XOIGAC_DOMAIN || process.env.XOIGAC_BASE_URL || 'https://xoigac.live').replace(/\/+$/, '')}/`
+    `${String(process.env.XOIGAC_DOMAIN || process.env.XOIGAC_BASE_URL || 'https://xoigac.top').replace(/\/+$/, '')}/`,
+    null
   ],
   // Xôi Chè TV (18/10/2026): HLS công khai trên live.khoga.space — thử không Referer trước, site sau.
   xoiche: [
@@ -503,7 +503,7 @@ export function buildM3uPlaylist(entries = [], options = {}) {
       // FIX (29-30/09/2026): CDN của Phá Làng (pull.digitalcdn.net) và Giờ Vàng
       // (vcdn.cloud) cần thêm Origin như trình duyệt thật — chỉ gắn cho 2 nguồn
       // này để không ảnh hưởng các nguồn đang chạy tốt.
-      if (entry.iptvReferer && ['phalang', 'giovang', 'gavang'].includes(getSourceKey(match))) {
+      if (entry.iptvReferer && ['phalang', 'giovang', 'gavang', 'xoigac'].includes(getSourceKey(match))) {
         try { headerParts.push(`Origin=${new URL(entry.iptvReferer).origin}`); } catch { /* referer không hợp lệ -> bỏ Origin */ }
       }
       outUrl = `${url}|${headerParts.join('&')}`;

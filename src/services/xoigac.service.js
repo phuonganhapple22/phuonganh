@@ -1,331 +1,214 @@
-import { load } from 'cheerio';
-import { createHttpClient } from '@/src/utils/httpClient';
 import { isStaleLiveMatch } from '@/src/utils/playerGet';
 import { filterMinorLeagues } from '@/src/utils/leagueFilter';
-import { fetchPageGlobal } from '@/src/utils/browserFetch';
+import { withPageSession } from '@/src/utils/browserFetch';
 
-// Nguồn Xoigac TV (xoigac.live). Trang chủ render SẴN toàn bộ trận có BLV:
-//   1. <script type="application/json" id="focusMatchesData">[ {...}, ... ]</script>
-//      mỗi phần tử = 1 cặp (trận, BLV/streamer): id, streamSessionId,
-//      playbackIdentifier ("<id>_<session>"), homeTeam/awayTeam (+logo, tỉ số),
-//      status (NS/1H/HT/2H/FT...), minute, league, matchDate (ISO UTC),
-//      streamerNickname, isLive (trận đang đá), isStreamerLiveNow (BLV đang phát),
-//      sportType (football/basketball), matchUrl.
-//   2. <div class="focus-card" data-card-id="<playbackIdentifier>"
-//      data-stream-url="/hls/<id>/index.m3u8" ...> — link HLS TƯƠNG ĐỐI trên
-//      chính domain site.
-// Đối chiếu với bản HTML trang chủ người dùng gửi (04/10/2026, 70 phần tử).
-//
-// KHÔNG dùng trường "streamUrl" trong JSON: đó là địa chỉ RTMPS để BLV ĐẨY
-// luồng lên (ingest của AWS IVS), không phải link xem.
-//
-// Request m3u8 THẬT người dùng bắt được (04/10/2026) là AWS IVS:
-//   https://4ac07980a95d.aps12.playlist.live-video.net/v1/playlist/<token ký sẵn>.m3u8
-// gọi KHÔNG kèm Referer, chỉ User-Agent + Accept. Host 4ac07980a95d trùng kênh
-// trong trường rtmps:// của trang -> đúng luồng của BLV. Token nằm trong ĐƯỜNG
-// DẪN và có hạn -> KHÔNG nên lưu link IVS đó; dùng /hls/<id>/index.m3u8 trên site
-// (nhiều khả năng site chuyển hướng 302 sang link IVS mới mỗi lần mở; proxy
-// hls.js đã theo chuyển hướng và dùng URL cuối làm gốc cho các dòng tương đối).
-//
-// ĐÃ XÁC NHẬN (05/10/2026, từ HTML trang player người dùng gửi — hàm
-// loadIvsStreamer): trình phát tự xin link bằng
-//   GET /api/stream/info/<matchId>_<streamSessionId>   ->  JSON { playbackUrl }
-// với <matchId>_<streamSessionId> chính là playbackIdentifier. playbackUrl là link
-// AWS IVS có token, có hạn -> KHÔNG cache lâu; lấy mới mỗi lần getStreamLinks()
-// (resolve.js / stream.js gọi lúc bấm xem). Mỗi BLV có session riêng -> link IVS
-// riêng, nên KHÔNG còn gộp BLV theo URL. Nếu API lỗi/không trả playbackUrl thì
-// rơi về data-stream-url (/hls/<id>/index.m3u8) như trước.
-const XOIGAC_BASE_URL = String(process.env.XOIGAC_DOMAIN || process.env.XOIGAC_BASE_URL || 'https://xoigac.live').replace(/\/+$/, '');
-
-// FIX (05/10/2026 — "đã đổi domain Xoigac sang domain mới mà Generate vẫn quét domain cũ"):
-// trước đây danh sách này CỨNG gồm cả https://xoigac.live và https://xoigac.top, nên dù cấu hình
-// domain mới thì mỗi chu kỳ 2 phút vẫn gọi cả domain cũ (log 403 "https://xoigac.live lỗi") rồi
-// lượt trình duyệt thật còn mở lại domain cũ lần nữa. Giờ CHỈ dùng domain cấu hình
-// (XOIGAC_DOMAIN / XOIGAC_BASE_URL, lấy từ SOURCE_DOMAINS hoặc file data/source-domains.txt).
-// Muốn thêm domain dự phòng (mirror) thì đặt biến môi trường XOIGAC_MIRRORS=domain1,domain2 —
-// domain nào trả được trang chủ có focusMatchesData thì dùng domain đó cho cả link tương đối.
-const XOIGAC_MIRRORS = String(process.env.XOIGAC_MIRRORS || '')
-  .split(/[,\s]+/)
-  .map((u) => u.trim())
-  .filter(Boolean)
-  .map((u) => (/^https?:\/\//i.test(u) ? u : `https://${u}`).replace(/\/+$/, ''));
-const XOIGAC_BASES = [...new Set([XOIGAC_BASE_URL, ...XOIGAC_MIRRORS])];
-
-const client = createHttpClient(
-  {
-    baseURL: XOIGAC_BASE_URL,
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36',
-      Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-      'Accept-Language': 'vi,en-US;q=0.9,en;q=0.8'
-    },
-    timeout: 12000
-  },
-  { maxAttempts: 2 }
-);
-
-// Gọi API xin link IVS: ngắn hơn trang chủ, không thử lại (đã có fallback /hls/).
-const playbackClient = createHttpClient(
-  {
-    baseURL: XOIGAC_BASE_URL,
-    headers: {
-      'User-Agent':
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/152.0.0.0 Safari/537.36',
-      Accept: 'application/json, text/plain, */*',
-      'Accept-Language': 'vi,en-US;q=0.9,en;q=0.8'
-    },
-    timeout: 8000
-  },
-  { maxAttempts: 1 }
-);
-
-const MAX_RESOLVE_PER_MATCH = 6;
-const PREFETCH_LIMIT_MS = 40000;
-
-const SPORT_INFO = {
-  football: { name: 'BÓNG ĐÁ', icon: 'fa-futbol' },
-  basketball: { name: 'BÓNG RỔ', icon: 'fa-basketball' }
-};
-
-// Mã trạng thái kiểu API-Football (đối chiếu: NS, 1H với dữ liệu thật).
-const LIVE_CODES = new Set(['1H', 'HT', '2H', 'ET', 'BT', 'P', 'LIVE', 'Q1', 'Q2', 'Q3', 'Q4', 'OT']);
-const FINISHED_CODES = new Set(['FT', 'AET', 'PEN', 'AWD', 'WO']);
-// PST hoãn, CANC huỷ, ABD bỏ dở, SUSP/INT gián đoạn -> không hiện trong live/upcoming.
-const OFF_CODES = new Set(['PST', 'CANC', 'ABD', 'SUSP', 'INT']);
-
-function mapStatus(code, isLiveFlag) {
-  const c = String(code || '').toUpperCase();
-  if (isLiveFlag === true || LIVE_CODES.has(c)) {
-    const half = c === 'HT';
-    return { isLive: true, isFinished: false, isUpcoming: false, isHalfTime: half };
-  }
-  if (FINISHED_CODES.has(c) || OFF_CODES.has(c)) return { isLive: false, isFinished: true, isUpcoming: false, isHalfTime: false };
-  return { isLive: false, isFinished: false, isUpcoming: true, isHalfTime: false };
-}
-
-// FIX (13/11/2026 — "đến giờ live là danh sách trận bị mất"): đến giờ đá, site đổi trận sang LIVE nhưng BLV thường
-// chưa bật phát (isStreamerLiveNow=false) -> trận không có link -> bị bộ lọc "live mà không có BLV thì bỏ" loại,
-// mà cũng không còn nằm ở tab "sắp diễn ra" => biến mất khỏi mọi danh sách. Giờ trận live CHƯA có BLV phát được
-// chuyển thành trạng thái "chờ BLV" (isUpcoming=true, isWaiting=true): vẫn nằm trong danh sách sắp diễn ra, và tự
-// nhảy sang LIVE ở lần quét sau khi BLV bật phát. Giữ tối đa XOIGAC_WAIT_MAX_MIN phút (mặc định 180) sau giờ bóng lăn.
+// Nguồn Xôi Gác TV (xoigac.top) — viết lại 12/12/2026 theo dữ liệu thật.
+// Site đã đổi sang nền tảng Coichua TV (Nuxt SPA, HTML trống). Dữ liệu nằm ở API ngoài:
+//   https://api.coichua.live/v1/schedules/match/<match_id>/<broadcasterId>?language=vi
+//   (gọi với Origin/Referer https://xoigac.top). Mẫu thật (chi tiết 1 trận):
+//   { status:1, result:{ match_id, home{name,logo,score{full_time}}, away{...}, league{name,logo}, sports,
+//       match_date_time:"2026-12-12 08:00:00" (giờ VN), game_time:"45", status{status_id,short_name},
+//       broadcasters{ profile{id,nickname,avatar}, is_live, stream_pull:["https://dah1.flyzjg.com/live/<id>.m3u8"] },
+//       live_streams:[{source,link}], all_broadcasters:{} } }
+// Link HLS (dah1.flyzjg.com) công khai, cần Referer + Origin https://xoigac.top (xem m3uPlaylist.js).
+// Mẫu API DANH SÁCH (12/12/2026): { status, collections:{ broadcasts:[ {match_id, home, away, league, sports, status{status_id,short_name Việt hóa}, game_time,
+//   broadcasters{profile_id,nickname,is_live,stream_pull[]}, live_streams[] } ], highlights, replays } } — chỉ gồm trận ĐANG có BLV phát.
+// Không biết URL gọi danh sách -> bản này tự BẮT: mở xoigac.top bằng Chromium, ghi lại mọi JSON mà trang tự gọi tới
+// api.coichua.live, rồi quét sâu tìm các đối tượng trận (có home/away). Log chẩn đoán in ra các URL + mẫu JSON nếu ra 0 trận.
+const SITE = String(process.env.XOIGAC_DOMAIN || process.env.XOIGAC_BASE_URL || 'https://xoigac.top').replace(/\/+$/, '');
+const API = String(process.env.XOIGAC_API_BASE || 'https://api.coichua.live').replace(/\/+$/, '');
+const EXTRA_LIST_PATHS = String(process.env.XOIGAC_LIST_PATHS || '/v1/schedules?language=vi,/v1/schedules/live?language=vi,/v1/schedules/home?language=vi')
+  .split(',').map((x) => x.trim()).filter(Boolean);
+const TTL_MS = 45000;
+const STALE_MAX_MS = 10 * 60 * 1000;
+const MAX_DETAIL = 25;
+const MAX_STREAMS_PER_MATCH = 6;
 const WAIT_MAX_MS = (() => {
   const n = Number(process.env.XOIGAC_WAIT_MAX_MIN);
   return (Number.isFinite(n) && n > 0 ? n : 180) * 60 * 1000;
 })();
 
-function abs(url, base = XOIGAC_BASE_URL) {
-  if (!url) return '';
-  if (/^(https?:)?\/\//i.test(url)) return url.startsWith('//') ? `https:${url}` : url;
-  return `${base}${url.startsWith('/') ? '' : '/'}${url}`;
+const SPORT_INFO = {
+  football: { name: 'BÓNG ĐÁ', icon: 'fa-futbol' },
+  basketball: { name: 'BÓNG RỔ', icon: 'fa-basketball' },
+  volleyball: { name: 'BÓNG CHUYỀN', icon: 'fa-volleyball' },
+  tennis: { name: 'QUẦN VỢT', icon: 'fa-table-tennis-paddle-ball' },
+  badminton: { name: 'CẦU LÔNG', icon: 'fa-shuttlecock' },
+  esports: { name: 'ESPORTS', icon: 'fa-gamepad' }
+};
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const isStreamUrl = (u) => typeof u === 'string' && /^https?:\/\//i.test(u) && /\.(m3u8|flv)(\?|$)/i.test(u);
+
+function teamName(o, side) {
+  const t = o?.[side] || o?.[`${side}_team`] || o?.[`${side}Team`];
+  return (t && typeof t === 'object' ? t.name || t.short_name : '') || o?.[`${side}_name`] || o?.[`${side}_team_name`] || '';
 }
 
-/** Lấy playbackUrl (AWS IVS) của 1 BLV qua API của chính trình phát. Lỗi -> ''. */
-async function fetchPlaybackUrl(base, identifier) {
-  if (!identifier) return '';
-  // API đã bị chặn (401/403) gần đây -> khỏi dội thêm request vô ích, để đường trình duyệt lo.
-  if (Date.now() - apiBlockedAt < API_BLOCK_COOLDOWN_MS) return '';
-  try {
-    const { data } = await playbackClient.get(`${base}/api/stream/info/${encodeURIComponent(identifier)}`, {
-      headers: { Referer: `${base}/` }
-    });
-    const body = typeof data === 'string' ? JSON.parse(data) : data;
-    const url = body?.playbackUrl || body?.data?.playbackUrl || '';
-    if (!/^https?:\/\//i.test(url)) {
-      console.error(`[xoigac] ${base}/api/stream/info/${identifier}: không có playbackUrl (keys: ${Object.keys(body || {}).join(',') || '-'})`);
-      return '';
-    }
-    return url;
-  } catch (error) {
-    const st = error?.response?.status;
-    if (st === 401 || st === 403) apiBlockedAt = Date.now();
-    const snippet = typeof error?.response?.data === 'string' ? error.response.data.replace(/\s+/g, ' ').slice(0, 120) : '';
-    console.error(`[xoigac] ${base}/api/stream/info/${identifier}: ${error.message}${st ? ` (HTTP ${st})` : ''}${snippet ? ` | ${snippet}` : ''}`);
-    return '';
-  }
+/** Quét sâu mọi JSON, lấy các đối tượng giống 1 trận (có tên 2 đội + id trận). */
+function collectMatchObjects(node, out, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 9) return;
+  if (Array.isArray(node)) { for (const x of node) collectMatchObjects(x, out, depth + 1); return; }
+  const id = node.match_id || node.id;
+  if (id && teamName(node, 'home') && teamName(node, 'away')) { out.push(node); return; }
+  for (const v of Object.values(node)) collectMatchObjects(v, out, depth + 1);
 }
 
-// FIX (05/10/2026 — log CI: "[xoigac] https://xoigac.live lỗi: Request failed with status code 403"):
-// site chặn request kiểu axios từ IP máy chủ (WAF/Cloudflare). Khi mọi domain đều 403 thì mở
-// Chromium headless thật (src/utils/browserFetch) — cùng cách đã dùng cho Giờ Vàng/Khán Đài.
-// Trong CÙNG phiên trình duyệt (đã qua thử thách, có cookie) xin luôn /api/stream/info/<id>
-// cho các BLV đang phát, để khỏi phải gọi lại API từ axios (cũng sẽ bị 403). Tắt bằng XOIGAC_BROWSER=0.
-const BROWSER_EVAL = `(() => {
-  const s = document.getElementById('focusMatchesData');
-  if (!s) return null;
-  if (!window.__xg) {
-    let records = [];
-    try { records = JSON.parse(s.textContent); } catch (e) { return null; }
-    const cards = Array.from(document.querySelectorAll('.focus-card[data-card-id]')).map((e) => ({
-      id: e.getAttribute('data-card-id'),
-      streamUrl: e.getAttribute('data-stream-url') || '',
-      slug: e.getAttribute('data-streamer-slug') || '',
-      avatar: e.getAttribute('data-streamer-avatar') || ''
-    }));
-    const ids = Array.from(new Set(records.filter((r) => r.isStreamerLiveNow === true)
-      .map((r) => r.playbackIdentifier || (r.id + '_' + r.streamSessionId)))).slice(0, 40);
-    window.__xg = { records: records, cards: cards, info: {}, pending: ids.length };
-    ids.forEach((id) => {
-      fetch('/api/stream/info/' + encodeURIComponent(id), { credentials: 'same-origin', signal: AbortSignal.timeout(8000) })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((j) => { window.__xg.info[id] = (j && (j.playbackUrl || (j.data && j.data.playbackUrl))) || ''; })
-        .catch(() => { window.__xg.info[id] = ''; })
-        .finally(() => { window.__xg.pending -= 1; });
-    });
-  }
-  return window.__xg.pending <= 0 ? { records: window.__xg.records, cards: window.__xg.cards, info: window.__xg.info } : null;
-})()`;
-
-async function fetchHomepageViaBrowser(base) {
-  const { data, status, diagnostic } = await fetchPageGlobal(`${base}/`, {
-    evalExpr: BROWSER_EVAL,
-    timeoutMs: 28000,
-    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
-  });
-  if (!data?.records?.length) {
-    const d = diagnostic ? ` | title="${diagnostic.title}" body="${String(diagnostic.bodySnippet || '').replace(/\s+/g, ' ').slice(0, 100)}"` : '';
-    throw new Error(`trình duyệt không đọc được focusMatchesData (HTTP ${status || 'n/a'})${d}`);
-  }
-  const cardAttrs = new Map();
-  for (const c of data.cards || []) cardAttrs.set(c.id, { streamUrl: c.streamUrl, slug: c.slug, avatar: c.avatar });
-  const info = new Map(Object.entries(data.info || {}).filter(([, v]) => v));
-  return { records: data.records, cardAttrs, info };
-}
-
-/** Lấy mảng focusMatchesData + map data-card-id -> thuộc tính link HLS trên thẻ. */
-function parseHomepage(html) {
-  const m = String(html || '').match(/<script[^>]*id=["']focusMatchesData["'][^>]*>([\s\S]*?)<\/script>/i);
-  let records = [];
-  if (m) {
-    try {
-      const arr = JSON.parse(m[1]);
-      if (Array.isArray(arr)) records = arr;
-    } catch (error) {
-      console.error('[xoigac] focusMatchesData không phải JSON hợp lệ:', error.message);
-    }
-  }
-
-  const $ = load(html);
-  const cardAttrs = new Map();
-  $('.focus-card[data-card-id]').each((_, el) => {
-    const $c = $(el);
-    cardAttrs.set($c.attr('data-card-id'), {
-      streamUrl: $c.attr('data-stream-url') || '',
-      slug: $c.attr('data-streamer-slug') || '',
-      avatar: $c.attr('data-streamer-avatar') || ''
-    });
-  });
-  return { records, cardAttrs };
-}
-
-/** Gộp các bản ghi (trận, BLV) thành 1 trận có nhiều BLV. */
-function buildMatches(records, cardAttrs, base = XOIGAC_BASE_URL) {
-  const toAbs = (u) => abs(u, base);
-  const byMatch = new Map();
-  for (const r of records) {
-    if (r?.id === undefined || r?.id === null) continue;
-    // Trận TẠO TAY có id âm riêng cho từng BLV (-5158, -5159, -5160 cùng là
-    // Malaysia vs Vietnam) -> gộp theo đội + giờ để không ra 3 trận giống nhau.
-    const key = Number(r.id) < 0 ? `m:${r.homeTeam}|${r.awayTeam}|${r.matchDate}` : String(r.id);
-    if (!byMatch.has(key)) byMatch.set(key, []);
-    byMatch.get(key).push(r);
-  }
-
+function broadcasterList(o) {
   const out = [];
-  for (const [, rows] of byMatch) {
-    const first = rows[0];
-    const id = String(first.id);
-    const sport = String(first.sportType || 'football').toLowerCase();
-    const info = SPORT_INFO[sport] || { name: sport.toUpperCase(), icon: 'fa-futbol' };
-
-    // Ưu tiên bản ghi đang live nếu có (đỡ lấy nhầm NS khi cùng trận).
-    const anyLive = rows.some((r) => r.isLive === true);
-    let status = mapStatus(first.status, anyLive);
-    const anyStreamerLive = rows.some((r) => r.isStreamerLiveNow === true);
-    if (status.isLive && !anyStreamerLive) {
-      status = { isLive: false, isFinished: false, isUpcoming: true, isHalfTime: false, isWaiting: true };
-    }
-
-    const matchDate = first.matchDate ? new Date(first.matchDate) : new Date();
-    const ts = Number.isNaN(matchDate.getTime()) ? new Date() : matchDate;
-    const timeStr = ts.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Ho_Chi_Minh' });
-    const dateStr = ts.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
-    const [, mo, da] = dateStr.split('-');
-
-    // BLV đang phát thật (isStreamerLiveNow). Bỏ trùng theo playbackIdentifier (mỗi BLV
-    // = 1 session = 1 link IVS riêng). streamUrl ở đây là link /hls/ dự phòng (có thể
-    // rỗng); link IVS thật được lấy lúc getStreamLinks() qua /api/stream/info/.
-    const commentators = [];
-    const seenId = new Set();
-    for (const r of rows) {
-      if (r.isStreamerLiveNow !== true) continue;
-      const pid = String(r.playbackIdentifier || `${r.id}_${r.streamSessionId}`);
-      if (seenId.has(pid)) continue;
-      const attrs = cardAttrs.get(pid) || {};
-      const url = attrs.streamUrl ? toAbs(attrs.streamUrl) : '';
-      seenId.add(pid);
-      commentators.push({
-        id: pid,
-        name: r.streamerNickname ? `BLV ${r.streamerNickname}` : `BLV ${commentators.length + 1}`,
-        avatar: attrs.avatar ? toAbs(attrs.avatar) : null,
-        streamUrl: url,
-        flvStreamUrl: '',
-        isLive: true,
-        cdn: 'HLS',
-        referer: `${base}/`
-      });
-    }
-
-    const minute = status.isLive ? (status.isHalfTime ? 'HT' : (first.minute ? String(first.minute) : '')) : '';
-    const detailUrl = toAbs(first.matchUrl);
-    const safeId = id.replace('-', 'm'); // trận tạo tay có id âm (-5158)
-
-    out.push({
-      matchId: `xg_${safeId}`,
-      originalId: id,
-      slug: String(first.matchUrl || '').replace(/^\//, '').split('/')[0] || '',
-      detailUrl,
-      source: 'xoigac',
-      sport,
-      sportName: info.name,
-      sportIcon: info.icon,
-      competition: { name: first.league || '', logo: toAbs(first.leagueLogo), icon: toAbs(first.leagueLogo) },
-      homeTeam: { name: first.homeTeam || 'Home', logo: toAbs(first.homeTeamLogo) },
-      awayTeam: { name: first.awayTeam || 'Away', logo: toAbs(first.awayTeamLogo) },
-      score: { home: Number(first.homeScore) || 0, away: Number(first.awayScore) || 0 },
-      status: {
-        ...status,
-        name: status.isLive ? (status.isHalfTime ? 'HT' : 'LIVE') : (status.isFinished ? 'FT' : (status.isWaiting ? 'Chờ BLV' : 'Sắp diễn ra')),
-        text: status.isLive ? (status.isHalfTime ? 'HT' : (minute ? `${minute}'` : 'LIVE')) : (status.isFinished ? 'Kết thúc' : (status.isWaiting ? 'Chờ BLV phát' : 'Sắp diễn ra')),
-        elapsedTime: status.isLive && !status.isHalfTime ? minute : '',
-        minutes: minute
-      },
-      stats: { halfTimeScore: '0-0', corners: '0-0', yellowCards: '0-0' },
-      matchTime: ts.getTime(),
-      matchTimeTimestamp: ts.getTime(),
-      timeFormatted: `${timeStr} - ${da}/${mo}`,
-      dateStr,
-      timeStr,
-      isHot: false,
-      commentators: status.isLive ? commentators : [],
-      streamers: status.isLive ? commentators : [],
-      streamUrl: status.isLive && commentators[0] ? commentators[0].streamUrl : '',
-      stream: {
-        // Khác rỗng để trận chưa có link vẫn nằm trong playlist tĩnh (xem phalang.service.js).
-        liveUrl: detailUrl || base,
-        streamerName: status.isLive && commentators[0] ? commentators[0].name : null,
-        streamerAvatar: status.isLive && commentators[0] ? commentators[0].avatar : null
-      },
-      odds: null,
-      _liveCommentators: commentators,
-      _base: base
-    });
-  }
+  const add = (b) => { if (b && typeof b === 'object') out.push(b); };
+  if (o.broadcasters && !Array.isArray(o.broadcasters)) add(o.broadcasters); else (o.broadcasters || []).forEach(add);
+  const all = o.all_broadcasters;
+  if (Array.isArray(all)) all.forEach(add); else if (all && typeof all === 'object') Object.values(all).forEach(add);
   return out;
 }
 
-function mapStreams(commentators) {
-  return (commentators || []).map((c) => ({
+function streamsOf(o) {
+  const found = [];
+  for (const b of broadcasterList(o)) {
+    const urls = [...(Array.isArray(b.stream_pull) ? b.stream_pull : []), b.stream_url, b.play_url, b.hls_url].filter(isStreamUrl);
+    for (const u of urls) {
+      found.push({
+        id: String(b.profile_id || b.profile?.id || b.user_name || u),
+        name: b.nickname || b.profile?.nickname || 'BLV',
+        avatar: b.profile?.avatar || '',
+        streamUrl: u,
+        isLive: b.is_live !== false
+      });
+    }
+  }
+  for (const l of Array.isArray(o.live_streams) ? o.live_streams : []) {
+    const u = typeof l === 'string' ? l : l?.link;
+    if (isStreamUrl(u) && !found.some((f) => f.streamUrl === u)) found.push({ id: u, name: 'BLV', avatar: '', streamUrl: u, isLive: true });
+  }
+  const seen = new Set();
+  return found.filter((f) => (seen.has(f.streamUrl) ? false : seen.add(f.streamUrl)));
+}
+
+function broadcasterId(o) {
+  for (const b of broadcasterList(o)) {
+    const id = b.profile_id || b.profile?.id || b.id;
+    if (id) return String(id);
+  }
+  return '';
+}
+
+/** thesports status_id (mẫu thật 12/12/2026: short_name đã Việt hóa, vd "Hiệp 2", "Kết thúc quý thứ hai" -> dựa vào status_id theo môn).
+ *  Bóng đá: 1 chưa đá, 2 H1, 3 HT, 4 H2, 5 hiệp phụ, 7 penalty, 8 kết thúc, 9-13 hoãn/hủy.
+ *  Bóng rổ & môn chia hiệp khác: 1 chưa đá, 2 Q1, 3 hết Q1, 4 Q2, 5 hết Q2 (nghỉ giữa trận), 6 Q3, 7 hết Q3, 8 Q4, 9 OT, 10 kết thúc, >=11 hoãn/hủy. */
+const BASKET_LABEL = { 2: 'Q1', 3: 'Q1', 4: 'Q2', 5: 'HT', 6: 'Q3', 7: 'Q3', 8: 'Q4', 9: 'OT' };
+function mapStatus(o) {
+  const code = String(o.status?.short_name || '').toUpperCase();
+  const sid = Number(o.status?.status_id);
+  const football = String(o.sports || o.sport || 'football').toLowerCase() === 'football';
+  const live = (halfTime = false) => ({ isLive: true, isFinished: false, isUpcoming: false, isHalfTime: halfTime });
+  if (['FT', 'AET', 'PEN', 'AWD', 'WO'].includes(code)) return { isLive: false, isFinished: true, isUpcoming: false, isHalfTime: false };
+  if (['PST', 'CANC', 'ABD', 'SUSP', 'INT'].includes(code)) return { off: true };
+  if (Number.isFinite(sid) && sid > 0) {
+    if (football) {
+      if (sid === 8) return { isLive: false, isFinished: true, isUpcoming: false, isHalfTime: false };
+      if (sid >= 9) return { off: true };
+      if (sid === 3) return live(true);
+      if ([2, 4, 5, 7].includes(sid)) return live();
+    } else {
+      if (sid === 10) return { isLive: false, isFinished: true, isUpcoming: false, isHalfTime: false };
+      if (sid >= 11) return { off: true };
+      if (sid === 5) return live(true);
+      if (sid >= 2 && sid <= 9) return live();
+    }
+  }
+  if (code === 'HT') return live(true);
+  if (['1H', '2H', 'ET', 'BT', 'P', 'LIVE', 'Q1', 'Q2', 'Q3', 'Q4', 'OT'].includes(code)) return live();
+  return { isLive: false, isFinished: false, isUpcoming: true, isHalfTime: false };
+}
+
+/** Tỉ số: bóng đá có full_time; bóng rổ chỉ có quarter1..4 + overtime -> cộng lại. */
+function scoreOf(t) {
+  const sc = t?.score;
+  if (typeof sc === 'number') return sc;
+  if (!sc || typeof sc !== 'object') return 0;
+  if (Number.isFinite(Number(sc.full_time)) && sc.full_time !== null && sc.full_time !== '') return Number(sc.full_time) || 0;
+  let sum = 0;
+  for (const [k, v] of Object.entries(sc)) if (/^quarter\d$/.test(k)) sum += Number(v) || 0;
+  sum += Math.max(Number(sc.over_time) || 0, Number(sc.overtime) || 0);
+  return sum;
+}
+
+function parseTime(o) {
+  const s = String(o.match_date_time || '').trim();
+  if (s) {
+    const d = new Date(`${s.replace(' ', 'T')}+07:00`);
+    if (!Number.isNaN(d.getTime())) return d;
+  }
+  const ts = Number(o.match_time || o.timestamp);
+  if (Number.isFinite(ts) && ts > 1e9) return new Date(ts < 1e12 ? ts * 1000 : ts);
+  return new Date();
+}
+
+function buildMatch(o) {
+  const id = String(o.match_id || o.id);
+  let status = mapStatus(o);
+  if (status.off) return null;
+  const sport = String(o.sports || o.sport || 'football').toLowerCase();
+  const info = SPORT_INFO[sport] || { name: sport.toUpperCase(), icon: 'fa-futbol' };
+  const streams = streamsOf(o).filter((s) => s.isLive);
+  if (status.isLive && !streams.length) status = { isLive: false, isFinished: false, isUpcoming: true, isHalfTime: false, isWaiting: true };
+  const ts = parseTime(o);
+  const timeStr = ts.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit', hour12: false, timeZone: 'Asia/Ho_Chi_Minh' });
+  const dateStr = ts.toLocaleDateString('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
+  const [, mo, da] = dateStr.split('-');
+  const bid = broadcasterId(o);
+  const detailUrl = bid ? `${SITE}/d/Room/${id}/${bid}` : SITE;
+  // Bóng đá: game_time = phút. Bóng rổ: game_time là giây còn lại -> hiện nhãn hiệp (Q1..Q4/OT).
+  const sid = Number(o.status?.status_id);
+  const minute = status.isLive
+    ? (status.isHalfTime ? 'HT' : (sport === 'football' ? String(o.game_time || '').replace(/'/g, '') : (BASKET_LABEL[sid] || '')))
+    : '';
+  const commentators = status.isLive ? streams.slice(0, MAX_STREAMS_PER_MATCH) : [];
+  const score = scoreOf;
+  return {
+    matchId: `xg_${id}`,
+    originalId: id,
+    slug: id,
+    detailUrl,
+    source: 'xoigac',
+    sport,
+    sportName: info.name,
+    sportIcon: info.icon,
+    competition: { name: o.league?.name || o.league?.short_name || '', logo: o.league?.logo || '', icon: o.league?.logo || '' },
+    homeTeam: { name: teamName(o, 'home') || 'Home', logo: o.home?.logo || o.home_team?.logo || '' },
+    awayTeam: { name: teamName(o, 'away') || 'Away', logo: o.away?.logo || o.away_team?.logo || '' },
+    score: { home: score(o.home), away: score(o.away) },
+    status: {
+      ...status,
+      name: status.isLive ? (status.isHalfTime ? 'HT' : 'LIVE') : (status.isFinished ? 'FT' : (status.isWaiting ? 'Chờ BLV' : 'Sắp diễn ra')),
+      text: status.isLive ? (status.isHalfTime ? 'HT' : (minute ? (sport === 'football' ? `${minute}'` : minute) : 'LIVE')) : (status.isFinished ? 'Kết thúc' : (status.isWaiting ? 'Chờ BLV phát' : 'Sắp diễn ra')),
+      elapsedTime: status.isLive && !status.isHalfTime ? minute : '',
+      minutes: minute
+    },
+    stats: { halfTimeScore: `${Number(o.home?.score?.half_time) || 0}-${Number(o.away?.score?.half_time) || 0}`, corners: '0-0', yellowCards: '0-0' },
+    matchTime: ts.getTime(),
+    matchTimeTimestamp: ts.getTime(),
+    timeFormatted: `${timeStr} - ${da}/${mo}`,
+    dateStr,
+    timeStr,
+    isHot: !!o.is_hot,
+    commentators,
+    streamers: commentators,
+    streamUrl: commentators[0] ? commentators[0].streamUrl : '',
+    stream: {
+      liveUrl: detailUrl,
+      streamerName: commentators[0] ? commentators[0].name : null,
+      streamerAvatar: commentators[0] ? commentators[0].avatar : null
+    },
+    odds: null,
+    _liveCommentators: commentators,
+    _bid: bid
+  };
+}
+
+function mapStreams(list) {
+  return (list || []).map((c) => ({
     id: c.id,
     streamerId: c.id,
     name: c.name,
@@ -335,192 +218,108 @@ function mapStreams(commentators) {
     link: c.streamUrl,
     m3u8Url: c.streamUrl,
     playUrl: c.streamUrl,
-    format: 'hls',
-    cdn: c.cdn,
+    format: /\.flv(\?|$)/i.test(c.streamUrl) ? 'flv' : 'hls',
     quality: 'HD'
   }));
 }
 
-// Builder gọi getStreamLinks() cho TỪNG trận live (song song) -> trước đây mỗi lần lại
-// tải lại cả trang chủ, dễ quá hạn 4,5s và dễ bị site chặn vì dội request. Giữ kết quả
-// 30s trong bộ nhớ, các lời gọi đồng thời dùng chung 1 request.
-const HOMEPAGE_TTL_MS = 45000;
-const STALE_MAX_MS = 10 * 60 * 1000;
-let preferredBase = '';
-let homepageCache = { at: 0, matches: null, pending: null };
-
-let apiBlockedAt = 0;
-const API_BLOCK_COOLDOWN_MS = 300000;
-const ivsCache = new Map(); // playbackIdentifier -> { at, url }
-let browserInfoPromise = null;
-let browserInfoAt = 0;
-
-/** Mở trình duyệt thật (1 lần / 45s, dùng chung) để xin link IVS cho mọi BLV đang phát. */
-async function ensureBrowserInfo(base) {
-  if (process.env.XOIGAC_BROWSER === '0') return;
-  if (browserInfoPromise) return browserInfoPromise;
-  if (Date.now() - browserInfoAt < HOMEPAGE_TTL_MS) return;
-  browserInfoPromise = (async () => {
+/** Mở trang bằng Chromium, ghi JSON trang tự gọi + gọi thêm chi tiết các trận live thiếu link. */
+async function scrapeViaBrowser() {
+  return withPageSession(`${SITE}/`, async ({ page, fetchJson, title, navStatus }) => {
+    const bodies = [];
+    const urls = [];
+    const onResponse = async (res) => {
+      try {
+        const t = res.request().resourceType();
+        if (t !== 'xhr' && t !== 'fetch') return;
+        const u = res.url();
+        urls.push(`${res.status()} ${u.slice(0, 150)}`);
+        if (!/coichua|xoigac/i.test(u)) return;
+        const text = await res.text();
+        bodies.push({ url: u, json: JSON.parse(text), text });
+      } catch { /* không phải JSON */ }
+    };
+    page.on('response', onResponse);
     try {
-      console.warn(`[xoigac] API link IVS bị chặn/thiếu -> xin qua trình duyệt thật (${base})`);
-      const { info } = await fetchHomepageViaBrowser(base);
-      for (const [id, url] of info) ivsCache.set(id, { at: Date.now(), url });
-      console.warn(`[xoigac] trình duyệt xin được ${info.size} link IVS`);
-    } catch (error) {
-      console.error(`[xoigac] trình duyệt xin link IVS lỗi: ${error.message}`);
+      await page.goto(`${SITE}/`, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
+      await sleep(9000);
+      await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
+      await sleep(2500);
     } finally {
-      browserInfoAt = Date.now();
-      browserInfoPromise = null;
+      page.off('response', onResponse);
     }
-  })();
-  return browserInfoPromise;
-}
+    for (const p of EXTRA_LIST_PATHS) {
+      const r = await fetchJson(`${API}${p}`, { waitMs: 4000, intervalMs: 1000, credentials: 'omit' }).catch(() => null);
+      if (r?.json) bodies.push({ url: `${API}${p}`, json: r.json, text: r.text });
+    }
 
-/** Lấy link IVS cho danh sách identifier: cache -> axios -> trình duyệt. Trả Map id -> url (chỉ id có link). */
-async function resolveIvs(base, ids) {
-  const out = new Map();
-  const need = [];
-  for (const id of ids) {
-    const c = ivsCache.get(id);
-    if (c?.url && Date.now() - c.at < HOMEPAGE_TTL_MS) out.set(id, c.url);
-    else need.push(id);
-  }
-  if (!need.length) return out;
-  await Promise.all(
-    need.map(async (id) => {
-      const url = await fetchPlaybackUrl(base, id);
-      if (url) {
-        ivsCache.set(id, { at: Date.now(), url });
-        out.set(id, url);
-      }
-    })
-  );
-  const missing = need.filter((id) => !out.has(id));
-  if (missing.length) {
-    await ensureBrowserInfo(base);
-    for (const id of missing) {
-      const c = ivsCache.get(id);
-      if (c?.url) out.set(id, c.url);
+    const raw = [];
+    for (const b of bodies) collectMatchObjects(b.json, raw);
+    const byId = new Map();
+    for (const o of raw) {
+      const id = String(o.match_id || o.id);
+      byId.set(id, { ...(byId.get(id) || {}), ...o });
     }
-  }
-  return out;
+
+    // Trận live/đang chờ mà danh sách chưa có link -> hỏi chi tiết trong CÙNG phiên trình duyệt.
+    let detailed = 0;
+    for (const [id, o] of byId) {
+      if (detailed >= MAX_DETAIL) break;
+      const st = mapStatus(o);
+      if (st.off || st.isFinished || streamsOf(o).length) continue;
+      const bid = broadcasterId(o);
+      if (!bid || !st.isLive) continue;
+      detailed += 1;
+      const r = await fetchJson(`${API}/v1/schedules/match/${id}/${bid}?language=vi`, { waitMs: 6000, intervalMs: 1500, credentials: 'omit' }).catch(() => null);
+      const detail = r?.json?.result;
+      if (detail && typeof detail === 'object') byId.set(id, { ...o, ...detail });
+    }
+    return { list: [...byId.values()], bodies, urls, title, navStatus, detailed };
+  }, { timeoutMs: 25000 });
 }
 
 class XoigacService {
-  async fetchHomepageMatches() {
-    const now = Date.now();
-    if (homepageCache.matches && now - homepageCache.at < HOMEPAGE_TTL_MS) return homepageCache.matches;
-    if (homepageCache.pending) return homepageCache.pending;
-    homepageCache.pending = this._fetchHomepageMatchesUncached()
-      .then((matches) => {
-        homepageCache = { at: Date.now(), matches, pending: null };
-        return matches;
-      })
-      .catch((error) => {
-        const stale = homepageCache.matches;
-        const age = Date.now() - homepageCache.at;
-        // Lỗi tạm thời (403/timeout) -> dùng lại danh sách tốt gần nhất (tối đa 10 phút) thay vì trả rỗng.
-        if (stale && age <= STALE_MAX_MS) {
-          console.error(`[xoigac] quét lỗi (${error.message}) — dùng lại danh sách cũ ${Math.round(age / 1000)}s`);
-          homepageCache = { at: homepageCache.at, matches: stale, pending: null };
-          return stale;
-        }
-        homepageCache.pending = null;
-        throw error;
-      });
-    return homepageCache.pending;
-  }
+  constructor() { this.cache = { at: 0, list: null, pending: null }; }
 
-  async _fetchHomepageMatchesUncached() {
-    let lastError = null;
-    // Lượt 1: axios (nhanh). Domain nào chạy được lần trước thì thử trước.
-    const bases = preferredBase ? [preferredBase, ...XOIGAC_BASES.filter((b) => b !== preferredBase)] : XOIGAC_BASES;
-    for (const base of bases) {
+  async fetchMatches() {
+    const c = this.cache;
+    if (c.list && Date.now() - c.at < TTL_MS) return c.list;
+    if (c.pending) return c.pending;
+    c.pending = (async () => {
       try {
-        const { data: html } = await client.get(`${base}/`);
-        const { records, cardAttrs } = parseHomepage(html);
-        if (!records.length) {
-          lastError = new Error(`${base}: không có focusMatchesData`);
-          console.error(`[xoigac] ${base}: không có focusMatchesData`);
-          continue;
+        const r = await scrapeViaBrowser();
+        const list = r.list.map(buildMatch).filter(Boolean);
+        console.log(`[xoigac] trình duyệt: ${r.bodies.length} JSON từ API, ${r.list.length} bản ghi trận -> ${list.length} trận (hỏi chi tiết ${r.detailed} trận live thiếu link)`);
+        if (!list.length) {
+          console.warn(`[xoigac] 0 trận (HTTP ${r.navStatus || 'n/a'}, title="${r.title}"). Request trang đã gọi: ${r.urls.slice(0, 15).join(' | ') || 'không có'}`);
+          for (const b of r.bodies.slice(0, 4)) console.warn(`[xoigac] mẫu ${b.url.slice(0, 100)}: ${String(b.text).slice(0, 700)}`);
         }
-        preferredBase = base;
-        console.log(`[xoigac] OK ${base} (axios): ${records.length} bản ghi${lastError ? ' — các domain lỗi ở trên chỉ là thử trước, đã tự chuyển sang domain này' : ''}`);
-        return buildMatches(records, cardAttrs, base);
+        c.list = list; c.at = Date.now();
+        return list;
       } catch (error) {
-        lastError = error;
-        console.error(`[xoigac] ${base} lỗi: ${error.message}`);
-      }
-    }
-    // Lượt 2: trình duyệt thật (vượt WAF/Cloudflare) — mất vài giây nên chỉ dùng khi lượt 1 hỏng hết.
-    if (process.env.XOIGAC_BROWSER !== '0') {
-      for (const base of bases) {
-        try {
-          console.warn(`[xoigac] axios bị chặn -> thử trình duyệt thật cho ${base}`);
-          const { records, cardAttrs, info } = await fetchHomepageViaBrowser(base);
-          preferredBase = base;
-          for (const [id, url] of info) ivsCache.set(id, { at: Date.now(), url });
-          console.warn(`[xoigac] trình duyệt OK ${base}: ${records.length} bản ghi, ${info.size} link IVS`);
-          return buildMatches(records, cardAttrs, base);
-        } catch (error) {
-          lastError = error;
-          console.error(`[xoigac] trình duyệt ${base} lỗi: ${error.message}`);
+        const age = c.list ? Date.now() - c.at : Infinity;
+        if (c.list && age < STALE_MAX_MS) {
+          console.error(`[xoigac] quét lỗi (${error.message}) — dùng lại danh sách cũ ${Math.round(age / 1000)}s`);
+          return c.list;
         }
-      }
-    }
-    throw lastError || new Error('không có domain Xoigac nào dùng được');
+        throw error;
+      } finally { c.pending = null; }
+    })();
+    return c.pending;
   }
 
-  async getAllMatchesByTab(tab, sport = 'all', opts = {}) {
+  async getAllMatchesByTab(tab, sport = 'all') {
     try {
-      const all = await this.fetchHomepageMatches();
-      // Builder playlist: xin trước link IVS (kể cả qua trình duyệt, không bị hạn chờ 15s của từng trận)
-      // để lúc resolve từng trận chỉ việc đọc cache.
-      if (opts.prefetchIvs && tab === 'live') {
-        // Bọc try/catch + hạn chờ: lỗi/treo ở bước này KHÔNG ĐƯỢC làm mất cả danh sách trận (chỉ mất link IVS).
-        try {
-          const liveIds = [...new Set(all.filter((m) => m.status.isLive).flatMap((m) => m._liveCommentators.map((c) => c.id)))];
-          if (liveIds.length) {
-            const base = all.find((m) => m._base)?._base || XOIGAC_BASE_URL;
-            let timer;
-            const limit = new Promise((resolve) => { timer = setTimeout(() => resolve(null), PREFETCH_LIMIT_MS); });
-            const ivs = await Promise.race([resolveIvs(base, liveIds), limit]).finally(() => clearTimeout(timer));
-            if (!ivs) console.error(`[xoigac] lấy trước link IVS quá ${PREFETCH_LIMIT_MS / 1000}s -> bỏ qua, dùng link dự phòng`);
-            // QUAN TRỌNG: playlistBuilder.resolveStreams() dùng streamsFromMatchCard() TRƯỚC, lấy thẳng
-            // commentators[].streamUrl trong danh sách (không gọi getStreamLinks) -> phải ghi đè link IVS vào đây,
-            // nếu không playlist chỉ có link /hls/ dự phòng.
-            if (ivs) {
-              for (const m of all) {
-                for (const c of m._liveCommentators) {
-                  const u = ivs.get(c.id);
-                  if (u) { c.streamUrl = u; c.cdn = 'IVS'; c.referer = ''; }
-                }
-                if (m.status.isLive && m._liveCommentators[0]) m.streamUrl = m._liveCommentators[0].streamUrl;
-              }
-              console.log(`[xoigac] playlist: ${ivs.size}/${liveIds.length} BLV có link IVS`);
-            }
-          }
-        } catch (error) {
-          console.error(`[xoigac] lấy trước link IVS lỗi (bỏ qua, vẫn giữ danh sách trận): ${error.message}`);
-        }
-      }
+      const all = await this.fetchMatches();
       let filtered = all.filter((m) => !m.status.isFinished);
       if (tab === 'live') filtered = filtered.filter((m) => m.status.isLive);
       else if (tab === 'upcoming') filtered = filtered.filter((m) => m.status.isUpcoming);
       if (sport !== 'all') filtered = filtered.filter((m) => m.sport === sport);
-
-      // Bỏ giải cỏ/hạng 2/nữ/trẻ (src/utils/leagueFilter.js).
       filtered = filterMinorLeagues(filtered, 'xoigac');
-
-      // Trận "live" quá giờ hợp lý (nguồn quên cập nhật) thì bỏ.
       filtered = filtered.filter((m) => !(m.status.isLive && isStaleLiveMatch(m)));
-
-      // Trận live mà không có BLV nào đang phát/không có link thì bỏ (quy tắc chung của project).
       filtered = filtered.filter((m) => !m.status.isLive || m.commentators.length > 0);
-      // Trận "chờ BLV" (đã quá giờ đá mà chưa ai phát) chỉ giữ tối đa WAIT_MAX_MS.
       filtered = filtered.filter((m) => !m.status.isWaiting || Date.now() - m.matchTimeTimestamp <= WAIT_MAX_MS);
-
-      return { matches: filtered.map(({ _liveCommentators, _base, ...rest }) => rest), hasMore: false, totalCount: filtered.length };
+      return { matches: filtered.map(({ _liveCommentators, _bid, ...rest }) => rest), hasMore: false, totalCount: filtered.length };
     } catch (error) {
       console.error(`Error fetching Xoigac tab ${tab}:`, error.message);
       return { matches: [], hasMore: false, totalCount: 0 };
@@ -529,23 +328,12 @@ class XoigacService {
 
   async getStreamLinks(matchId) {
     try {
-      const all = await this.fetchHomepageMatches();
-      const clean = String(matchId).replace(/^xg_/, '').replace(/^m/, '-');
-      const match = all.find((m) => m.originalId === clean || m.matchId === matchId || m.slug === matchId);
+      const all = await this.fetchMatches();
+      const clean = String(matchId).replace(/^xg_/, '');
+      const match = all.find((m) => m.originalId === clean || m.matchId === matchId);
       if (!match) return [];
-      const base = match._base || XOIGAC_BASE_URL;
-      const list = (match._liveCommentators || []).slice(0, MAX_RESOLVE_PER_MATCH);
-      // Xin link IVS mới cho từng BLV (song song); lỗi -> dùng link /hls/ dự phòng, không có thì bỏ BLV đó.
-      const ivs = await resolveIvs(base, list.map((c) => c.id));
-      const resolved = list.map((c) => {
-        const url = ivs.get(c.id);
-        if (url) return { ...c, streamUrl: url, cdn: 'IVS', referer: '' };
-        return c.streamUrl ? c : null;
-      });
-      const ok = resolved.filter(Boolean);
-      const nIvs = ok.filter((c) => c.cdn === 'IVS').length;
-      console.log(`[xoigac] ${matchId}: ${nIvs}/${list.length} BLV có link IVS, ${ok.length - nIvs} dùng link /hls/ dự phòng, ${list.length - ok.length} bỏ`);
-      return mapStreams(ok);
+      console.log(`[xoigac] ${matchId}: ${match._liveCommentators.length} BLV có link HLS`);
+      return mapStreams(match._liveCommentators);
     } catch (error) {
       console.error('Error fetching Xoigac stream links:', error.message);
       return [];
@@ -555,4 +343,4 @@ class XoigacService {
 
 const xoigacService = new XoigacService();
 export default xoigacService;
-export { parseHomepage, buildMatches };
+export { buildMatch, collectMatchObjects, streamsOf, mapStatus };
