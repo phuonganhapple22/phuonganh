@@ -52,9 +52,6 @@ export const SOURCES = [
   { key: 'khandaitv', brand: 'khandai', label: 'Khán Đài', role: 'site', envVar: 'KHANDAITV_DOMAIN', defaultUrl: 'https://khandaia.one', keywords: ['khandai', 'khán đài', 'khan dai'], candidates: ['https://khandaia.one', 'https://khandai2.com', 'https://khandai3.link'], autoFix: true },
   // NemBienTV (nembientv.com — THÊM 09/12/2026): cùng engine với Khán Đài nhưng là nguồn RIÊNG (nembientv.service.js).
   { key: 'nembientv', brand: 'nembien', label: 'Ném Biên', role: 'site', envVar: 'NEMBIENTV_DOMAIN', defaultUrl: 'https://nembientv.com', keywords: ['nembien', 'ném biên', 'nem bien'], candidates: ['https://nembientv.com'], autoFix: true },
-  // Bánh Đa TV (THÊM 11/12/2026): banhdatv.live chỉ là vỏ WordPress nhúng iframe sport99.loki888999.com — host này mới là API/CDN thật
-  // (banhdatv.service.js). autoFix=false: không tự thay domain vì host sport99 không phải trang có tên nguồn.
-  { key: 'banhdatv', brand: 'banhda', label: 'Bánh Đa', role: 'site', envVar: 'BANHDATV_DOMAIN', defaultUrl: 'https://sport99.loki888999.com', keywords: ['banhda', 'bánh đa', 'banh da'], autoFix: false },
   { key: 'phalang', brand: 'phalang', label: 'Phá Làng', role: 'site', envVar: 'PHALANG_DOMAIN', defaultUrl: 'https://phalang.live', keywords: ['phalang', 'phá làng', 'pha lang'], autoFix: true },
   // Chuối Chiên: code TỰ DÒ liveNN.chuoichientv.me; biến *_WATCH_DOMAIN sẽ ÉP cố định 1 domain
   // nên script KHÔNG tự ghi biến này (chỉ báo cáo).

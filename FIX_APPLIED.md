@@ -527,28 +527,5 @@ Pipeline thuc te chi can scripts/ + src/ + data/ (da kiem tra chuoi import cua g
 
 ---
 
-# THEM NGUON BANH DA TV (banhdatv.live) — 11/12/2026
-
-banhdatv.live chi la vo WordPress, nhung iframe https://sport99.loki888999.com/embed/truc-tiep. API + CDN that nam o host sport99 (/api/calendar/v1/live, /rooms/<id>/video-status, /media/calendar/.../index.m3u8, CDN doi Referer = URL trang embed cua phong).
-- `src/services/banhdatv.service.js`: da co san, nay duoc NOI vao pipeline (source 'banhdatv', tien to id `bd_`, group-title "Bánh Đa").
-- `src/services/playlistBuilder.service.js`, `src/utils/playerGet.js`: live + upcoming + resolve + nhan/nhom/cong tat.
-- `src/utils/m3uPlaylist.js`: Referer du phong banhdatv. `scripts/source-domains.mjs`, `data/source-domains.*`, `env.example`: khai bao domain (BANHDATV_DOMAIN).
-- CHUA test voi du lieu that (sandbox khong truy cap duoc host sport99; chua co mau JSON cua /live va /video-status). Phan doc JSON viet tong quat — neu log bao "0 tran" cho [banhdatv] thi gui 1 mau JSON de chinh pickMatchList()/normalizeMatch().
-- (11/12/2026, sau khi co mau JSON that schema calendar-public.v1) `banhdatv.service.js`: doc dung field planned_match_id, home_name/away_name, kickoff_utc, score{home,away}, clock.display, media{state,playback_path}, commentator_name, *_badge_url (duong dan tuong doi -> noi voi host sport99). Da test voi mau that: ten tran/ti so/gio/link m3u8/Referer ra dung.
-- CON THIEU: mau JSON ban DAY DU cua /live?scope=... (khong kem generation) — da thay moi ban delta (fixture_patches). Neu ban day du dung key khac van duoc quet de quy, nhung nen xac nhan khi chay that.
-
----
-
-# FIX BANH DA TV 403 / 400 (lan 2) — 11/12/2026
-- Loi: trinh duyet vao sport99.loki888999.com bi "Attention Required! | Cloudflare" (403), /api/calendar/v1/live?scope=... tra 400.
-- Sua: `banhdatv.service.js` gia dung luong iframe (Referer/Origin = https://banhdatv.live/), thu nhieu trang vao (/embed/truc-tiep?source=hub, /embed/truc-tiep, /), them X-Requested-With, log kem noi dung phan hoi 400/403 + co "[bi Cloudflare chan]".
-- `browserFetch.js`: ho tro BROWSER_PROXY (+ BROWSER_PROXY_AUTH) cho Chromium.
-- Neu log van bao "[bi Cloudflare chan]" o moi trang vao => IP GitHub Actions bi chan cung, can BROWSER_PROXY (IP dan cu).
-
-## Lan 3 — /live tra 400 INVALID_REQUEST (calendar-error.v1)
-- Thuc te 400 den tu ung dung (khong phai WAF) -> request toi duoc API nhung tham so/header bi chap nhan sai. Them `fetchLiveVariants()` thu lan luot nhieu dang query, nho dang chay duoc, log nguyen than 400 cua tung dang. Co the ep bang BANHDATV_LIVE_QUERY.
-- Can mau that: DevTools > Network > request /api/calendar/v1/live > copy URL day du + Request Headers.
-
-## Lan 4 — mau curl that (DevTools)
-- Moi request that deu co Referer = https://sport99.loki888999.com/embed/tran/<roomId>?source=hub (khong co cookie/header dac biet). Poll tang dan dung generation/after/since (delta), lan dau chi scope.
-- Sua: Referer + trang vao = trang embed phong mau (BANHDATV_SEED_ROOM, mac dinh 75533a57-...), thu them dang after/since. Neu /live chi tra delta, log "[banhdatv] /live thu ..." se cho biet.
+# GO NGUON BANH DA TV — 12/12/2026
+- Da xoa banhdatv.service.js va moi tham chieu (playlistBuilder, playerGet, m3uPlaylist, source-domains, env.example). Ly do: khong lay duoc danh sach tran (/live chi tra delta).

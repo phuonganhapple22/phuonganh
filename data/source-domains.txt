@@ -10,7 +10,6 @@ xoigac=https://xoigac.top
 xoiche=https://xoiche.live
 khandaitv=https://khandaia.one
 nembientv=https://nembientv.com
-banhdatv=https://sport99.loki888999.com
 phalang=https://phalang.com
 # chuoichientv=https://live05.chuoichientv.me
 # TÌM THẤY domain mới (CHƯA áp dụng — bỏ dấu # rồi dán vào biến SOURCE_DOMAINS để dùng): chuoichientv=https://live14.chuoichientv.me
