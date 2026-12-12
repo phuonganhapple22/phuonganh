@@ -62,7 +62,6 @@ const SOURCE_LABELS = {
   xoilac: 'Xoi Lac TV',
   xoigac: 'Xoi Gac TV',
   xoiche: 'Xoi Che TV',
-  sportlinktv: 'SportlinkTV',
   khandaitv: 'Khan Dai TV',
   nembientv: 'NemBien TV'
 };
@@ -78,7 +77,6 @@ const SOURCE_SHORT = {
   xoilac: 'Xôi Lạc',
   xoiche: 'Xôi Chè',
   xoigac: 'Xôi Gấc', // FIX (05/10/2026): tên đúng là "Xôi Gấc" (trước ghi nhầm "Xôi Gác") — đây là tên group-title trong file .m3u
-  sportlinktv: 'SportlinkTV',
   khandaitv: 'Khán Đài',
   nembientv: 'Ném Biên'
 };
@@ -93,7 +91,7 @@ const SOURCE_SHORT = {
 // FIX (27/09/2026 — theo yêu cầu, thêm Bông Lau TV): xem bonglau.service.js
 // — ĐÃ BÁO TRƯỚC nguồn này dùng CHUNG API/CDN/pool trận với chuoichientv
 // (chỉ khác domain/giao diện), người dùng vẫn muốn tách thành nguồn riêng.
-export const SOURCE_GROUP_ORDER = ['giovang', 'chuoichientv', 'phalang', 'gavang', 'saoke', 'gavang33', 'bonglau', 'xoilac', 'xoigac', 'xoiche', 'sportlinktv', 'khandaitv', 'nembientv'];
+export const SOURCE_GROUP_ORDER = ['giovang', 'chuoichientv', 'phalang', 'gavang', 'saoke', 'gavang33', 'bonglau', 'xoilac', 'xoigac', 'xoiche', 'khandaitv', 'nembientv'];
 
 // Danh sách nguồn dùng để vẽ công tắc bật/tắt trên giao diện. Giữ đồng bộ
 // với SOURCE_GROUP_ORDER — mỗi nguồn 1 công tắc, người dùng tự chọn nguồn
@@ -139,7 +137,6 @@ export const SOURCE_TOGGLE_LIST = [
   { key: 'xoilac', label: 'Xôi Lạc' },
   { key: 'xoigac', label: 'Xôi Gấc' },
   { key: 'xoiche', label: 'Xôi Chè' },
-  { key: 'sportlinktv', label: 'SportlinkTV' },
   { key: 'khandaitv', label: 'Khán Đài' },
   { key: 'nembientv', label: 'Ném Biên' }
 ];
@@ -228,7 +225,7 @@ export function isFlvUrl(url) {
   return /\.flv(\?|$)/i.test(url);
 }
 
-/** DASH manifest (.mpd) — dùng bởi SportlinkTV (kèm ClearKey), app IPTV như OTT Navigator/TiviMate phát được. */
+/** DASH manifest (.mpd) — dùng bởi các nguồn DASH, app IPTV như OTT Navigator/TiviMate phát được. */
 export function isMpdUrl(url) {
   if (!url || typeof url !== 'string') return false;
   return /\.mpd(\?|$)/i.test(url);
@@ -332,7 +329,7 @@ export function isPlayableStreamUrl(url) {
   if (!url || typeof url !== 'string') return false;
   if (!/^https?:\/\//i.test(url)) return false;
   if (isDeadStreamDomain(url)) return false;
-  if (isM3u8Url(url) || isFlvUrl(url) || isMpdUrl(url)) return true; // FIX (22/11/2026): thêm .mpd cho SportlinkTV
+  if (isM3u8Url(url) || isFlvUrl(url) || isMpdUrl(url)) return true;
   // Chấp nhận URL CDN stream hợp lệ không có phần mở rộng .m3u8/.flv
   // (Tencent liveplay, Alibaba/AliCDN, phaohoa, và các CDN phổ biến khác)
   const u = url.toLowerCase();

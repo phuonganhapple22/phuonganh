@@ -549,3 +549,15 @@ Pipeline thuc te chi can scripts/ + src/ + data/ (da kiem tra chuoi import cua g
 - (12/12/2026, lan 2 — sau mau JSON API that) `xoigac.service.js` VIET LAI (khong con dua tren Xoi Che): du lieu o api.coichua.live/v1/schedules/match/<match_id>/<broadcasterId>?language=vi. Chua co mau API DANH SACH tran nen service mo xoigac.top bang Chromium, ghi lai moi JSON trang tu goi, quet sau tim doi tuong tran (home/away), tran live thieu link thi hoi chi tiet trong cung phien. Da test ham dung tran bang mau chi tiet that.
 - Neu log [xoigac] bao 0 tran: gui dong "Request trang da goi" va "mau ..." (co san trong log). Tuy chon: XOIGAC_API_BASE, XOIGAC_LIST_PATHS (cac duong dan danh sach thu them).
 - (12/12/2026, lan 3) Co mau API danh sach: collections.broadcasts[] (chi tran dang co BLV phat). Sua: id BLV = broadcasters.profile_id; trang thai theo status_id tung mon (bong da 4 = H2; bong ro 5 = nghi giua tran, 6 = Q3); ti so bong ro = cong quarter1..4+OT; nhan hiep Q1..Q4/HT/OT. Test voi 3 tran mau: dung.
+
+---
+
+# GO NGUON SPORTLINKTV — 12/12/2026
+
+Yeu cau: xoa nguon SportlinkTV khoi du an.
+
+- Xoa `src/services/sportlinktv.service.js`.
+- `src/services/playlistBuilder.service.js`: bo import, cua so sap da SPORTLINKTV_*, va nhanh live/upcoming cua sportlinktv.
+- `src/utils/playerGet.js`: bo sportlinktv khoi SOURCE_LABELS, SOURCE_SHORT, SOURCE_GROUP_ORDER, SOURCE_TOGGLE_LIST.
+- `scripts/source-domains.mjs`, `data/source-domains.txt`, `data/source-domains.json`: bo muc `sportlinktv-data`.
+- Co the xoa bien SPORTLINKTV_* trong secrets/env neu da dat.

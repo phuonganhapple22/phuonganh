@@ -15,7 +15,6 @@ import bonglauService from '@/src/services/bonglau.service';
 import xoilacService from '@/src/services/xoilac.service';
 import xoigacService from '@/src/services/xoigac.service';
 import xoicheService from '@/src/services/xoiche.service';
-import sportlinktvService from '@/src/services/sportlinktv.service';
 import khandaitvService from '@/src/services/khandaitv.service';
 import nembientvService from '@/src/services/nembientv.service';
 import { shouldDropMatch } from '@/src/utils/leagueFilter';
@@ -56,12 +55,7 @@ const XOIGAC_UPCOMING_GRACE_MS = (() => {
   const n = Number(process.env.XOIGAC_UPCOMING_GRACE_MIN);
   return (Number.isFinite(n) && n >= 0 ? n : 180) * 60 * 1000;
 })();
-// SportlinkTV (22/11/2026): trận sắp đá trong 36h tới (SPORTLINKTV_UPCOMING_HOURS).
-const SPORTLINKTV_UPCOMING_WINDOW_HOURS = (() => {
-  const n = Number(process.env.SPORTLINKTV_UPCOMING_HOURS);
-  return Number.isFinite(n) && n > 0 ? n : 36;
-})();
-const UPCOMING_WINDOW_HOURS_BY_SOURCE = { phalang: PHALANG_UPCOMING_WINDOW_HOURS, xoiche: XOICHE_UPCOMING_WINDOW_HOURS, sportlinktv: SPORTLINKTV_UPCOMING_WINDOW_HOURS };
+const UPCOMING_WINDOW_HOURS_BY_SOURCE = { phalang: PHALANG_UPCOMING_WINDOW_HOURS, xoiche: XOICHE_UPCOMING_WINDOW_HOURS };
 // Do not let a slow streamer detail page delay the complete match list.
 // FIX (20/09/2026 — "Giờ Vàng đều bị 'chưa có link'"): mốc 4500ms này ban
 // đầu hợp lý cho những nguồn gọi thẳng 1 API JSON (chuoichientv, phalang).
@@ -219,7 +213,7 @@ async function resolveWithinDeadline(match) {
 
 /** Mirror fetchLiveLists() from pages/index.jsx but calling services in-process. */
 async function fetchLiveLists() {
-  const [giovangLive, chuoichientvLive, phalangLive, gavangLive, saokeLive, gavang33Live, bonglauLive, xoilacLive, xoigacLive, xoicheLive, sportlinktvLive, khandaitvLive, nembientvLive] = await Promise.all([
+  const [giovangLive, chuoichientvLive, phalangLive, gavangLive, saokeLive, gavang33Live, bonglauLive, xoilacLive, xoigacLive, xoicheLive, khandaitvLive, nembientvLive] = await Promise.all([
     safe(giovangService.getAllMatchesByTab('live'), 'giovang:live'),
     safe(chuoichientvService.getAllMatchesByTab('live'), 'chuoichientv:live'),
     safe(phalangService.getAllMatchesByTab('live'), 'phalang:live'),
@@ -230,7 +224,6 @@ async function fetchLiveLists() {
     safe(xoilacService.getAllMatchesByTab('live'), 'xoilac:live'),
     safe(xoigacService.getAllMatchesByTab('live', 'all', { prefetchIvs: true }), 'xoigac:live'),
     safe(xoicheService.getAllMatchesByTab('live'), 'xoiche:live'),
-    safe(sportlinktvService.getAllMatchesByTab('live'), 'sportlinktv:live'),
     safe(khandaitvService.getAllMatchesByTab('live'), 'khandaitv:live'),
     safe(nembientvService.getAllMatchesByTab('live'), 'nembientv:live')
   ]);
@@ -263,7 +256,6 @@ async function fetchLiveLists() {
   pushListNoFilter(xoilacLive, 'xoilac');
   pushListNoFilter(xoigacLive, 'xoigac');
   pushListNoFilter(xoicheLive, 'xoiche');
-  pushListNoFilter(sportlinktvLive, 'sportlinktv');
   pushListNoFilter(khandaitvLive, 'khandaitv');
   pushListNoFilter(nembientvLive, 'nembientv');
 
@@ -278,7 +270,7 @@ async function fetchLiveLists() {
  * moment the player actually opens the channel.
  */
 async function fetchUpcomingLists() {
-  const [giovangUpcoming, chuoichientvUpcoming, phalangUpcoming, gavangUpcoming, saokeUpcoming, gavang33Upcoming, bonglauUpcoming, xoilacUpcoming, xoigacUpcoming, xoicheUpcoming, sportlinktvUpcoming, khandaitvUpcoming, nembientvUpcoming] = await Promise.all([
+  const [giovangUpcoming, chuoichientvUpcoming, phalangUpcoming, gavangUpcoming, saokeUpcoming, gavang33Upcoming, bonglauUpcoming, xoilacUpcoming, xoigacUpcoming, xoicheUpcoming, khandaitvUpcoming, nembientvUpcoming] = await Promise.all([
     safe(giovangService.getAllMatchesByTab('upcoming'), 'giovang:upcoming'),
     safe(chuoichientvService.getAllMatchesByTab('upcoming'), 'chuoichientv:upcoming'),
     safe(phalangService.getAllMatchesByTab('upcoming'), 'phalang:upcoming'),
@@ -289,7 +281,6 @@ async function fetchUpcomingLists() {
     safe(xoilacService.getAllMatchesByTab('upcoming'), 'xoilac:upcoming'),
     safe(xoigacService.getAllMatchesByTab('upcoming'), 'xoigac:upcoming'),
     safe(xoicheService.getAllMatchesByTab('upcoming'), 'xoiche:upcoming'),
-    safe(sportlinktvService.getAllMatchesByTab('upcoming'), 'sportlinktv:upcoming'),
     safe(khandaitvService.getAllMatchesByTab('upcoming'), 'khandaitv:upcoming'),
     safe(nembientvService.getAllMatchesByTab('upcoming'), 'nembientv:upcoming')
   ]);
@@ -352,7 +343,6 @@ async function fetchUpcomingLists() {
   pushListNoFilter(xoilacUpcoming, 'xoilac');
   pushListNoFilter(xoigacUpcoming, 'xoigac');
   pushListNoFilter(xoicheUpcoming, 'xoiche');
-  pushListNoFilter(sportlinktvUpcoming, 'sportlinktv');
   pushListNoFilter(khandaitvUpcoming, 'khandaitv');
   pushListNoFilter(nembientvUpcoming, 'nembientv');
 
