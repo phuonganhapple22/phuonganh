@@ -28,6 +28,16 @@ const SCHEDULE_SPORTS = String(process.env.XOIGAC_SPORTS || 'football,volleyball
 const SCHEDULE_DAYS = (() => { const n = Number(process.env.XOIGAC_SCHEDULE_DAYS); return Number.isFinite(n) && n >= 1 ? Math.min(n, 4) : 2; })();
 const SCHEDULE_LIMIT = (() => { const n = Number(process.env.XOIGAC_SCHEDULE_LIMIT); return Number.isFinite(n) && n >= 1 ? Math.min(n, 100) : 10; })();
 const SCHEDULE_MAX_PAGES = 30;
+// FIX (12/12/2026 — "xoigac:upcoming failed: quá 90s không phản hồi, live 0/0, sắp đá 0"): scrapeViaBrowser chạy NỐI TIẾP
+// (chờ trang chủ ~30s + vào trang lịch ~25s + 4 môn x 2 ngày x tới 30 trang lịch tuần tự + hỏi chi tiết) nên vượt 90s của builder
+// (SOURCE_FETCH_TIMEOUT_MS) -> builder bỏ cuộc, VỨT HẾT dữ liệu đã lấy (cả live lẫn sắp đá đều 0).
+// Giờ: có NGÂN SÁCH THỜI GIAN chung (XOIGAC_SCRAPE_BUDGET_SEC, mặc định 70s < 90s) — hết hạn thì trả phần đã lấy được thay vì mất sạch;
+// lịch match-list gọi SONG SONG (XOIGAC_SCHEDULE_CONCURRENCY, mặc định 4), ngày hôm nay + bóng đá làm trước; bỏ bước mở trang lịch
+// bằng trình duyệt (đã tự gọi thẳng API lịch; bật lại bằng XOIGAC_VISIT_SCHEDULE=1); hỏi chi tiết trận live cũng song song.
+const intEnvX = (name, def, min = 1) => { const n = Number(process.env[name]); return Number.isFinite(n) && n >= min ? Math.floor(n) : def; };
+const SCRAPE_BUDGET_MS = intEnvX('XOIGAC_SCRAPE_BUDGET_SEC', 70, 20) * 1000;
+const SCHEDULE_CONCURRENCY = intEnvX('XOIGAC_SCHEDULE_CONCURRENCY', 4, 1);
+const VISIT_SCHEDULE_PAGE = process.env.XOIGAC_VISIT_SCHEDULE === '1';
 // Bỏ hẳn các môn này khỏi nguồn xoigac (mặc định: bóng rổ). Đổi bằng XOIGAC_EXCLUDE_SPORTS=basketball,tennis hoặc để trống để lấy hết.
 const EXCLUDE_SPORTS = new Set(String(process.env.XOIGAC_EXCLUDE_SPORTS ?? 'basketball').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
 const TTL_MS = 45000;
@@ -257,52 +267,71 @@ function vnDate(plus) {
   return new Date(Date.now() + 7 * 3600000 + plus * 86400000).toISOString().slice(0, 10);
 }
 
-/** Gọi API lịch của trang cho từng môn x từng ngày x từng trang; trả về { objs, stats, sample }. */
-async function fetchScheduleLists(fetchJson) {
-  const objs = [];
-  const stats = [];
+/** Gọi API lịch của trang cho từng môn x từng ngày x từng trang (song song theo cặp môn/ngày, có hạn chót); trả về { objs, stats, sample }. */
+async function fetchScheduleLists(fetchJson, deadline = Infinity) {
+  const pairs = [];
+  // Hôm nay trước, rồi mới tới các ngày sau; trong 1 ngày thì theo thứ tự SCHEDULE_SPORTS (bóng đá đứng đầu).
+  for (let d = 0; d < SCHEDULE_DAYS; d += 1) for (const sport of SCHEDULE_SPORTS) pairs.push({ sport, day: vnDate(d) });
+  const results = new Array(pairs.length).fill(null);
   let sample = '';
-  for (const sport of SCHEDULE_SPORTS) {
-    for (let d = 0; d < SCHEDULE_DAYS; d += 1) {
-      const day = vnDate(d);
-      const seenIds = new Set();
-      let pagesDone = 0;
-      let lastStatus = 0;
-      let limit = SCHEDULE_LIMIT;
-      for (let page = 1; page <= SCHEDULE_MAX_PAGES; page += 1) {
-        const mk = (lim) => `${API}/v2/schedules/match-list/${sport}/${day}%2000:00:00/${day}%2023:59:59/${page}?limit=${lim}&language=vi`;
-        let url = mk(limit);
-        let r = await fetchJson(url, { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
-        // Server có thể từ chối limit khác 10 (trang chỉ dùng 10) -> thử lại đúng như trang.
-        if (!r?.json && limit !== 10) {
-          limit = 10; url = mk(limit);
-          r = await fetchJson(url, { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
-        }
-        lastStatus = r?.status || 0;
-        if (!sample && r?.text && !r?.json) sample = `${url.slice(0, 130)} -> HTTP ${lastStatus}: ${String(r.text).slice(0, 300)}`;
-        if (!r?.json) break;
-        const found = [];
-        collectMatchObjects(r.json, found);
-        if (!found.length && !sample) {
-          const top = Object.keys(r.json || {}).join(',');
-          const res = r.json?.result && typeof r.json.result === 'object' ? Object.keys(r.json.result).join(',') : '';
-          sample = `${url.slice(0, 130)} -> HTTP ${lastStatus} keys[${top}] result[${res}]: ${String(r.text).slice(0, 500)}`;
-        }
-        const fresh = found.filter((o) => { const id = String(o.match_id || o.id); if (seenIds.has(id)) return false; seenIds.add(id); return true; });
-        for (const o of fresh) objs.push({ ...o, __sched: true });
-        pagesDone += 1;
-        if (!fresh.length) break; // trang trống hoặc toàn trận đã có -> hết
-        if (found.length < limit) break; // trang cuối
+
+  const runPair = async ({ sport, day }) => {
+    const objs = [];
+    const seenIds = new Set();
+    let pagesDone = 0;
+    let lastStatus = 0;
+    let limit = SCHEDULE_LIMIT;
+    let cut = false;
+    for (let page = 1; page <= SCHEDULE_MAX_PAGES; page += 1) {
+      if (Date.now() >= deadline) { cut = true; break; }
+      const mk = (lim) => `${API}/v2/schedules/match-list/${sport}/${day}%2000:00:00/${day}%2023:59:59/${page}?limit=${lim}&language=vi`;
+      let url = mk(limit);
+      let r = await fetchJson(url, { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
+      // Server có thể từ chối limit khác 10 (trang chỉ dùng 10) -> thử lại đúng như trang.
+      if (!r?.json && limit !== 10) {
+        limit = 10; url = mk(limit);
+        r = await fetchJson(url, { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
       }
-      stats.push(`${sport} ${day}: ${seenIds.size} trận/${pagesDone} trang${lastStatus && lastStatus !== 200 ? ` (HTTP ${lastStatus})` : ''}`);
+      lastStatus = r?.status || 0;
+      if (!sample && r?.text && !r?.json) sample = `${url.slice(0, 130)} -> HTTP ${lastStatus}: ${String(r.text).slice(0, 300)}`;
+      if (!r?.json) break;
+      const found = [];
+      collectMatchObjects(r.json, found);
+      if (!found.length && !sample) {
+        const top = Object.keys(r.json || {}).join(',');
+        const res = r.json?.result && typeof r.json.result === 'object' ? Object.keys(r.json.result).join(',') : '';
+        sample = `${url.slice(0, 130)} -> HTTP ${lastStatus} keys[${top}] result[${res}]: ${String(r.text).slice(0, 500)}`;
+      }
+      const fresh = found.filter((o) => { const id = String(o.match_id || o.id); if (seenIds.has(id)) return false; seenIds.add(id); return true; });
+      for (const o of fresh) objs.push({ ...o, __sched: true });
+      pagesDone += 1;
+      if (!fresh.length) break; // trang trống hoặc toàn trận đã có -> hết
+      if (found.length < limit) break; // trang cuối
     }
-  }
+    return { objs, stat: `${sport} ${day}: ${seenIds.size} trận/${pagesDone} trang${lastStatus && lastStatus !== 200 ? ` (HTTP ${lastStatus})` : ''}${cut ? ' (hết giờ, lấy dở)' : ''}` };
+  };
+
+  let next = 0;
+  const worker = async () => {
+    while (next < pairs.length) {
+      const i = next; next += 1;
+      if (Date.now() >= deadline) { results[i] = { objs: [], stat: `${pairs[i].sport} ${pairs[i].day}: bỏ qua (hết giờ)` }; continue; }
+      // eslint-disable-next-line no-await-in-loop
+      results[i] = await runPair(pairs[i]).catch((e) => ({ objs: [], stat: `${pairs[i].sport} ${pairs[i].day}: lỗi ${e.message}` }));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(SCHEDULE_CONCURRENCY, pairs.length) }, worker));
+
+  const objs = results.flatMap((r) => (r ? r.objs : []));
+  const stats = results.map((r) => (r ? r.stat : '')).filter(Boolean);
   return { objs, stats, sample };
 }
 
 /** Mở trang bằng Chromium, ghi JSON trang tự gọi + gọi thêm chi tiết các trận live thiếu link. */
 async function scrapeViaBrowser() {
   return withPageSession(`${SITE}/`, async ({ page, fetchJson, title, navStatus }) => {
+    const startedAt = Date.now();
+    const deadline = startedAt + SCRAPE_BUDGET_MS; // sau mốc này trả phần đã lấy được (builder bỏ cuộc ở 90s)
     const bodies = [];
     const urls = [];
     let scheduleHref = '';
@@ -329,7 +358,7 @@ async function scrapeViaBrowser() {
         return a ? a.href : '';
       }).catch(() => '');
       scheduleHref = href || '';
-      const target = process.env.XOIGAC_SCHEDULE_URL || href;
+      const target = process.env.XOIGAC_SCHEDULE_URL || (VISIT_SCHEDULE_PAGE ? href : '');
       if (target) {
         await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
         await sleep(7000);
@@ -339,10 +368,11 @@ async function scrapeViaBrowser() {
     } finally {
       page.off('response', onResponse);
     }
-    for (const p of EXTRA_LIST_PATHS) {
+    await Promise.all(EXTRA_LIST_PATHS.map(async (p) => {
+      if (Date.now() >= deadline) return;
       const r = await fetchJson(`${API}${p}`, { waitMs: 4000, intervalMs: 1000, credentials: 'omit' }).catch(() => null);
       if (r?.json) bodies.push({ url: `${API}${p}`, json: r.json, text: r.text });
-    }
+    }));
 
     const raw = [];
     for (const b of bodies) collectMatchObjects(b.json, raw);
@@ -352,7 +382,7 @@ async function scrapeViaBrowser() {
       byId.set(id, mergeMatch(byId.get(id), { ...o, __page: true }));
     }
     // Lịch thi đấu đầy đủ (trận CHƯA đá + trận chưa có BLV) lấy thẳng từ API match-list.
-    const sched = await fetchScheduleLists(fetchJson).catch((e) => ({ objs: [], stats: [`lỗi: ${e.message}`], sample: '' }));
+    const sched = await fetchScheduleLists(fetchJson, deadline - 12000).catch((e) => ({ objs: [], stats: [`lỗi: ${e.message}`], sample: '' }));
     for (const o of sched.objs) {
       const id = String(o.match_id || o.id);
       byId.set(id, mergeMatch(byId.get(id), o));
@@ -364,17 +394,28 @@ async function scrapeViaBrowser() {
 
     // Trận live/đang chờ mà danh sách chưa có link -> hỏi chi tiết trong CÙNG phiên trình duyệt.
     let detailed = 0;
+    const needDetail = [];
     for (const [id, o] of byId) {
-      if (detailed >= MAX_DETAIL) break;
+      if (needDetail.length >= MAX_DETAIL) break;
       const st = mapStatus(o);
       if (st.off || st.isFinished || (streamsOf(o).length && !onlyBadStreams(o))) continue;
       const bid = broadcasterId(o);
       if (!bid || !st.isLive) continue;
-      detailed += 1;
-      const r = await fetchJson(`${API}/v1/schedules/match/${id}/${bid}?language=vi`, { waitMs: 6000, intervalMs: 1500, credentials: 'omit' }).catch(() => null);
-      const detail = r?.json?.result;
-      if (detail && typeof detail === 'object') byId.set(id, { ...o, ...detail });
+      needDetail.push({ id, o, bid });
     }
+    let nd = 0;
+    const detailWorker = async () => {
+      while (nd < needDetail.length && Date.now() < deadline) {
+        const { id, o, bid } = needDetail[nd]; nd += 1;
+        detailed += 1;
+        // eslint-disable-next-line no-await-in-loop
+        const r = await fetchJson(`${API}/v1/schedules/match/${id}/${bid}?language=vi`, { waitMs: 6000, intervalMs: 1500, credentials: 'omit' }).catch(() => null);
+        const detail = r?.json?.result;
+        if (detail && typeof detail === 'object') byId.set(id, { ...o, ...detail });
+      }
+    };
+    await Promise.all([detailWorker(), detailWorker(), detailWorker()]);
+    console.log(`[xoigac] scrape xong sau ${((Date.now() - startedAt) / 1000).toFixed(1)}s / ngân sách ${Math.round(SCRAPE_BUDGET_MS / 1000)}s`);
     return { list: [...byId.values()], bodies, urls, title, navStatus, detailed, scheduleHref, sched };
   }, { timeoutMs: 25000 });
 }

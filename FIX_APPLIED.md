@@ -583,3 +583,41 @@ Loi: nguon Xoi Che khong hien nhieu tran thi dau hom nay.
 ## Luu y
 - CHUA test voi du lieu that (sandbox khong truy cap duoc xoiche.live). Xem log workflow dong `[xoiche] smart ...` de biet lay duoc bao nhieu tran / count.
 - Neu van thieu tran, xem dong `[leagueFilter:xoiche] bo N tran giai nho` — bo loc giai nho (leagueFilter) co the dang loai bot tran; chinh bang LEAGUE_ALLOW.
+
+---
+
+# FIX XOI GAC "xoigac:upcoming failed: qua 90s khong phan hoi" (live 0/0, sap da 0) — 12/12/2026
+
+## Nguyen nhan
+- `scrapeViaBrowser()` chay NOI TIEP: cho trang chu ~30s + vao trang lich ~25s + lay lich match-list tuan tu (4 mon x 2 ngay x toi 30 trang, moi trang cho toi 5s, co them lan thu lai limit=10) + hoi chi tiet tran live tuan tu -> vuot 90s cua builder (SOURCE_FETCH_TIMEOUT_MS).
+- Builder bo cuoc o 90s va VUT HET du lieu da lay nen ca live lan sap da deu ra 0 (khong con du lieu cu de dung lai).
+
+## Da sua — `src/services/xoigac.service.js`
+- Ngan sach thoi gian chung `XOIGAC_SCRAPE_BUDGET_SEC` (mac dinh 70s < 90s): het gio thi tra PHAN DA LAY DUOC thay vi mat sach (log ghi "het gio, lay do" cho tung mon/ngay).
+- Lich match-list goi SONG SONG theo cap mon/ngay (`XOIGAC_SCHEDULE_CONCURRENCY`, mac dinh 4); hom nay + bong da lam truoc; co han chot rieng (ngan sach - 12s) de con thoi gian hoi chi tiet.
+- Bo buoc mo trang "Tran Dau" bang trinh duyet (tiet kiem ~25s; da tu goi thang API lich). Bat lai bang `XOIGAC_VISIT_SCHEDULE=1` hoac dat `XOIGAC_SCHEDULE_URL`.
+- Cac duong dan list phu (EXTRA_LIST_PATHS) va hoi chi tiet tran live chay song song, dung han chot.
+- Them log `[xoigac] scrape xong sau Xs / ngan sach Ys` de chinh ngan sach.
+
+## Luu y
+- CHUA test voi du lieu that (sandbox khong truy cap duoc xoigac). Neu van tre, ha `XOIGAC_SCHEDULE_DAYS` (mac dinh 2) hoac `XOIGAC_SPORTS=football` de chi lay bong da.
+- Neu moi mon van cham, co the tang `SOURCE_FETCH_TIMEOUT_MS` (vd 120000) cho builder — nhung nen giu ngan sach xoigac nho hon no.
+
+---
+
+# FIX XOI CHE THIEU MOT SO TRAN NGOAI HANG ANH (vd Liverpool - Leeds) — 12/12/2026
+
+Loi: Xoi Che da co nhieu tran Ngoai hang Anh nhung van thieu vai tran (Liverpool - Leeds) du trang chu co.
+
+## Nguyen nhan (kha nang cao nhat, chua co du lieu that de xac nhan 100%)
+- `leagueName()` trong xoiche.service.js: neu `tournament.api_football_id` cua tran KHAC id mong doi (152 cho Premier League) thi tra ten kem quoc gia ("England Premier League") hoac "Premier League (giai khac)" khi khong co quoc gia.
+- Bo loc giai (`leagueFilter.js`, ALLOW) chi nhan dung "Premier League" -> tran bi loai "khong thuoc danh sach giai lon". Vi vay chi MOT SO tran EPL bi mat (tran nao co id khac).
+
+## Da sua
+- `src/services/xoiche.service.js`: `leagueName()` lay quoc gia tu ca doi nha/doi khach/giai (`tournament.country`...); neu dung nuoc chu nha cua giai (England/Spain/Italy/Germany/France) thi tra ten giai goc ("Premier League", "La Liga"...). Premier League Ai Cap, Serie A Brazil... van giu ten co quoc gia nhu cu.
+- Them log 1 lan / to hop (giai, id, quoc gia): `[xoiche] giai "Premier League" co api_football_id=... (mong doi 152), quoc gia doi/giai: [...] — vi du tran A - B` de biet site tra gi.
+- `src/utils/leagueFilter.js`: ALLOW nhan them "England/Spain/Italy/Germany/France + ten giai" (lop an toan thu hai).
+
+## Neu van thieu
+- Xem log workflow dong `[leagueFilter:xoiche] bo N tran giai nho: <ten giai> xN [ly do]` — co ten giai + ly do bi loai cua Liverpool - Leeds. Neu la "(giai khac)" thi them `LEAGUE_ALLOW=premier league (giai khac)` tam thoi.
+- Neu KHONG thay tran do trong ca log smart lan leagueFilter thi tran khong co trong API (khong gan BLV) -> khong phai loi loc.

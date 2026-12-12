@@ -59,8 +59,8 @@ const ALLOW = [
   /\bafrica cup of nations\b|\bafcon\b/, /\bgold cup\b/, /\bolympic/, /\bfifa\b/, /\bclub world cup\b/,
   /\bgiao huu quoc te\b|\binternational friendl/, /\bkirin (challenge )?cup\b/, /^vietnam(ese)? (national )?cup$|\bcup quoc gia\b/, /\bclub friendl.*(real madrid|barcelona|manchester|liverpool|arsenal|chelsea|bayern|juventus|milan|psg)/,
   // Giải VĐQG châu Âu lớn (neo ^$ để không lẫn "Egyptian Premier League", "Austrian Bundesliga"...)
-  /^(english )?premier league$/, /^ngoai hang anh$/, /^(spanish )?la ?liga$/, /^(italian )?serie a$/,
-  /^(german )?bundesliga$/, /^(french )?ligue 1$/, /^(dutch )?eredivisie$/, /^(portuguese )?primeira liga$/,
+  /^(english |england )?premier league$/, /^ngoai hang anh$/, /^(spanish |spain )?la ?liga$/, /^(italian |italy )?serie a$/,
+  /^(german |germany )?bundesliga$/, /^(french |france )?ligue 1$/, /^(dutch )?eredivisie$/, /^(portuguese )?primeira liga$/,
   /^(belgian )?(pro league|first division a)$/, /^(turkish )?(super lig|super league)$/, /^(scottish )?premiership$/,
   // Cúp quốc nội lớn
   /^(english )?fa cup$/, /\befl cup\b|\bcarabao\b|^league cup$/, /\bcommunity shield\b/, /\bcopa del rey\b/, /\bsupercopa\b/,

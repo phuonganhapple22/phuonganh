@@ -298,16 +298,37 @@ function mapStatus(raw) {
 // Bộ lọc giải nhỏ so khớp theo TÊN nên sẽ giữ nhầm giải nước khác. Dựa vào id giải (api_football_id của apifootball)
 // để đổi tên giải lạ thành "<Nước> <tên giải>" -> bộ lọc loại đúng; giải gốc (Anh/Tây Ban Nha/Ý/Đức/Pháp) giữ nguyên tên.
 const TOP5_LEAGUE_IDS = { 'premier league': 152, 'la liga': 302, 'serie a': 207, 'bundesliga': 175, 'ligue 1': 168 };
+// FIX (12/12/2026 — "Xôi Chè có Ngoại hạng Anh nhưng thiếu vài trận như Liverpool - Leeds dù trang chủ có"): khi `tournament.api_football_id`
+// của trận KHÁC id mong đợi (site có nhiều bản ghi giải trùng tên / import từ feed khác), leagueName trả \"England Premier League\"
+// (hoặc \"Premier League (giai khac)\") -> bộ lọc giải (ALLOW chỉ nhận đúng \"Premier League\") loại nhầm trận Ngoại hạng Anh thật.
+// Giờ: nếu quốc gia của đội/giải đúng là nước chủ nhà của giải đó (England/Spain/Italy/Germany/France) thì trả đúng tên giải gốc.
+// Serie A Brazil, Premier League Ai Cập... (quốc gia khác) vẫn giữ tên có quốc gia để bị lọc như cũ.
+const TOP5_LEAGUE_COUNTRY = {
+  'premier league': /\b(england|english|united kingdom|uk|anh)\b/i,
+  'la liga': /\b(spain|spanish|tay ban nha)\b/i,
+  'serie a': /\b(italy|italian|y)\b/i,
+  'bundesliga': /\b(germany|german|duc)\b/i,
+  'ligue 1': /\b(france|french|phap)\b/i
+};
+const leagueNameSeen = new Set();
 function leagueName(r) {
   const name = String(r.tournament_name || r.tournament?.name || '').trim();
   const want = TOP5_LEAGUE_IDS[name.toLowerCase()];
   const id = Number(r.tournament?.api_football_id);
   if (want && id && id !== want) {
-    // FIX (19/11/2026): đội nhà có country='intl' (vd Corinthians) làm `c` = 'intl' nên Serie A của Brazil bị gán nhầm "(giai khac)" và
+    // FIX (19/11/2026): đội nhà có country='intl' (vd Corinthians) làm `c` = 'intl' nên Serie A của Brazil bị gán nhầm \"(giai khac)\" và
     // trận live bị bộ lọc giải nhỏ loại (tab live = 0 trận). Giờ lấy country KHÁC 'intl' của bất kỳ đội nào; Serie A id 99 = Brazil.
-    const countries = [r.home_team?.country, r.away_team?.country].map((x) => String(x || '').trim()).filter((x) => x && x.toLowerCase() !== 'intl');
+    const countries = [r.home_team?.country, r.away_team?.country, r.tournament?.country, r.tournament?.country_name, r.country]
+      .map((x) => String(x || '').trim()).filter((x) => x && x.toLowerCase() !== 'intl');
     const c = countries[0] || '';
+    const key = `${name}|${id}|${c}`;
+    if (!leagueNameSeen.has(key)) {
+      leagueNameSeen.add(key);
+      console.log(`[xoiche] giải \"${name}\" có api_football_id=${id} (mong đợi ${want}), quốc gia đội/giải: [${countries.join(', ') || 'không có'}] — ví dụ trận ${r.home_team_name || r.home_team?.name || '?'} - ${r.away_team_name || r.away_team?.name || '?'}`);
+    }
     if (name.toLowerCase() === 'serie a' && (/brazil/i.test(c) || id === 99)) return 'Brazilian Serie A';
+    const home = TOP5_LEAGUE_COUNTRY[name.toLowerCase()];
+    if (home && countries.some((x) => home.test(x))) return name; // đúng nước chủ nhà -> giải thật
     return c ? `${c} ${name}` : `${name} (giai khac)`;
   }
   return name;
