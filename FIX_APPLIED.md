@@ -1,3 +1,13 @@
+# KIEM TRA LINK MATCHORA (bong da Khan Dai / Nem Bien) - 12/12/2026
+
+Loi: bong da Khan Dai, Nem Bien khong phat duoc tren VLC PC.
+
+- Them `src/utils/matchoraProbe.js`: do link matchora bang dung header VLC gui (Referer + User-Agent); bo link 401/403/404/410 (chi khi da co link matchora khac song, tranh mat sach khi CI bi chan).
+- `src/utils/m3uPlaylist.js`: goi buoc kiem tra khi tao playlist; dinh dang -app them Origin cho link matchora cua moi nguon (truoc day Khan Dai bi thieu).
+- Xem log workflow dong `[matchora]` de biet ly do. CHUA thu voi link that.
+
+---
+
 # THEM NGUON KHAN DAI (khandaia.one) — 26/11/2026
 
 Yeu cau: them nguon Khan Dai (https://khandaia.one/, giao dien NemBienTV) vao du an nhu 1 nguon rieng.

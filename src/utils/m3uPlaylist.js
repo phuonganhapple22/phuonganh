@@ -1,4 +1,5 @@
 import { pickBestStream } from '@/src/utils/streamQuality';
+import { isBrokenMatchoraLink, isMatchoraUrl } from '@/src/utils/matchoraProbe';
 import {
   formatKickoffHourFirst,
   toMatchTimeMs,
@@ -526,7 +527,7 @@ export function buildM3uPlaylist(entries = [], options = {}) {
       // FIX (29-30/09/2026): CDN của Phá Làng (pull.digitalcdn.net) và Giờ Vàng
       // (vcdn.cloud) cần thêm Origin như trình duyệt thật — chỉ gắn cho 2 nguồn
       // này để không ảnh hưởng các nguồn đang chạy tốt.
-      if (entry.iptvReferer && ['phalang', 'giovang', 'gavang', 'xoigac', 'nembientv'].includes(getSourceKey(match))) {
+      if (entry.iptvReferer && (isMatchoraUrl(url) || ['phalang', 'giovang', 'gavang', 'xoigac', 'nembientv'].includes(getSourceKey(match)))) {
         try { headerParts.push(`Origin=${new URL(entry.iptvReferer).origin}`); } catch { /* referer không hợp lệ -> bỏ Origin */ }
       }
       outUrl = `${url}|${headerParts.join('&')}`;
@@ -722,7 +723,10 @@ export async function matchesToPlaylistEntries(matches = [], { baseUrl = '' } = 
               ? await resolveIptvReferer(finalUrl, sourceKey)
               : null;
 
-        return { stream: entry.stream, iptvReferer: entry.iptvReferer };
+        // Link matchora (bóng đá Khán Đài / Ném Biên): dò thử, hỏng thì loại (xem matchoraProbe.js).
+        const broken = await isBrokenMatchoraLink(finalUrl, { referer: entry.iptvReferer, userAgent: IPTV_HEADER_UA });
+
+        return { stream: entry.stream, iptvReferer: entry.iptvReferer, broken };
       })();
       cached = { at: now, promise };
       enrichCache.set(cacheKey, cached);
@@ -734,7 +738,8 @@ export async function matchesToPlaylistEntries(matches = [], { baseUrl = '' } = 
     const result = await cached.promise;
     entry.stream = { ...result.stream };
     entry.iptvReferer = result.iptvReferer;
+    entry.broken = result.broken;
   });
 
-  return entries;
+  return entries.filter((entry) => !entry.broken);
 }
