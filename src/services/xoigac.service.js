@@ -19,6 +19,15 @@ const SITE = String(process.env.XOIGAC_DOMAIN || process.env.XOIGAC_BASE_URL || 
 const API = String(process.env.XOIGAC_API_BASE || 'https://api.coichua.live').replace(/\/+$/, '');
 const EXTRA_LIST_PATHS = String(process.env.XOIGAC_LIST_PATHS || '/v1/schedules?language=vi,/v1/schedules/live?language=vi,/v1/schedules/home?language=vi')
   .split(',').map((x) => x.trim()).filter(Boolean);
+// FIX (12/12/2026 — không lấy được trận CHƯA thi đấu): trang xoigac.top/d/Matches tự gọi API lịch (bắt DevTools):
+//   GET {API}/v2/schedules/match-list/<sport>/<YYYY-MM-DD 00:00:00>/<YYYY-MM-DD 23:59:59>/<trang>?limit=10&language=vi
+// Trang chỉ gọi trang 1 / 10 trận bóng đá nên cách cũ (chờ trang tự gọi) không bao giờ đủ -> giờ TỰ GỌI thẳng API này
+// cho từng môn x từng ngày (hôm nay..+N ngày, giờ VN) x lật hết các trang. Đổi bằng XOIGAC_SPORTS / XOIGAC_SCHEDULE_DAYS / XOIGAC_SCHEDULE_LIMIT.
+const SCHEDULE_SPORTS = String(process.env.XOIGAC_SPORTS || 'football,basketball,volleyball,tennis,badminton')
+  .split(',').map((x) => x.trim()).filter(Boolean);
+const SCHEDULE_DAYS = (() => { const n = Number(process.env.XOIGAC_SCHEDULE_DAYS); return Number.isFinite(n) && n >= 1 ? Math.min(n, 4) : 2; })();
+const SCHEDULE_LIMIT = (() => { const n = Number(process.env.XOIGAC_SCHEDULE_LIMIT); return Number.isFinite(n) && n >= 1 ? Math.min(n, 100) : 50; })();
+const SCHEDULE_MAX_PAGES = 8;
 const TTL_MS = 45000;
 const STALE_MAX_MS = 10 * 60 * 1000;
 const MAX_DETAIL = 25;
@@ -38,6 +47,10 @@ const SPORT_INFO = {
 };
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// FIX (12/12/2026 — link pull9.douxunyx.com/live/<stream_key>.m3u8?txSecret=... trả 404): đó là địa chỉ ORIGIN của BLV, không phát được từ ngoài.
+// Link xem thật (trình duyệt dùng, bắt DevTools) là CDN dah1.flyzjg.com/live/<id>.m3u8 -> bỏ host origin khi còn link khác. Thêm host bẩn: XOIGAC_BAD_HOSTS=a.com,b.com
+const BAD_HOST_RE = new RegExp(`(douxunyx${String(process.env.XOIGAC_BAD_HOSTS || '').split(',').map((h) => h.trim()).filter(Boolean).map((h) => `|${h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`).join('')})`, 'i');
+const isBadHost = (u) => BAD_HOST_RE.test(String(u || ''));
 const isStreamUrl = (u) => typeof u === 'string' && /^https?:\/\//i.test(u) && /\.(m3u8|flv)(\?|$)/i.test(u);
 
 function teamName(o, side) {
@@ -82,8 +95,13 @@ function streamsOf(o) {
     if (isStreamUrl(u) && !found.some((f) => f.streamUrl === u)) found.push({ id: u, name: 'BLV', avatar: '', streamUrl: u, isLive: true });
   }
   const seen = new Set();
-  return found.filter((f) => (seen.has(f.streamUrl) ? false : seen.add(f.streamUrl)));
+  const uniq = found.filter((f) => (seen.has(f.streamUrl) ? false : seen.add(f.streamUrl)));
+  const good = uniq.filter((f) => !isBadHost(f.streamUrl));
+  return good.length ? good : uniq;
 }
+
+/** Trận chỉ có link origin (douxunyx) -> cần hỏi API chi tiết để lấy link CDN. */
+const onlyBadStreams = (o) => { const st = streamsOf(o); return st.length > 0 && st.every((f) => isBadHost(f.streamUrl)); };
 
 function broadcasterId(o) {
   for (const b of broadcasterList(o)) {
@@ -223,11 +241,57 @@ function mapStreams(list) {
   }));
 }
 
+
+const isEmptyVal = (v) => v === null || v === undefined || v === '' || (Array.isArray(v) && !v.length) || (typeof v === 'object' && !Array.isArray(v) && !Object.keys(v).length);
+/** Gộp 2 bản ghi cùng trận: giá trị rỗng của bản sau KHÔNG đè giá trị có sẵn (vd broadcasters/stream_pull của trang chủ). */
+function mergeMatch(prev, o) {
+  const out = { ...(prev || {}) };
+  for (const [k, v] of Object.entries(o)) if (!isEmptyVal(v) || isEmptyVal(out[k])) out[k] = v;
+  return out;
+}
+
+/** Ngày giờ VN (YYYY-MM-DD) cách hôm nay `plus` ngày. */
+function vnDate(plus) {
+  return new Date(Date.now() + 7 * 3600000 + plus * 86400000).toISOString().slice(0, 10);
+}
+
+/** Gọi API lịch của trang cho từng môn x từng ngày x từng trang; trả về { objs, stats, sample }. */
+async function fetchScheduleLists(fetchJson) {
+  const objs = [];
+  const stats = [];
+  let sample = '';
+  for (const sport of SCHEDULE_SPORTS) {
+    for (let d = 0; d < SCHEDULE_DAYS; d += 1) {
+      const day = vnDate(d);
+      const seenIds = new Set();
+      let pagesDone = 0;
+      let lastStatus = 0;
+      for (let page = 1; page <= SCHEDULE_MAX_PAGES; page += 1) {
+        const url = `${API}/v2/schedules/match-list/${sport}/${day}%2000:00:00/${day}%2023:59:59/${page}?limit=${SCHEDULE_LIMIT}&language=vi`;
+        const r = await fetchJson(url, { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
+        lastStatus = r?.status || 0;
+        if (!sample && r?.text && !r?.json) sample = `${url.slice(0, 130)} -> HTTP ${lastStatus}: ${String(r.text).slice(0, 300)}`;
+        if (!r?.json) break;
+        const found = [];
+        collectMatchObjects(r.json, found);
+        const fresh = found.filter((o) => { const id = String(o.match_id || o.id); if (seenIds.has(id)) return false; seenIds.add(id); return true; });
+        for (const o of fresh) objs.push({ ...o, __sched: true });
+        pagesDone += 1;
+        if (!sample && !found.length) sample = `${url.slice(0, 130)} -> HTTP ${lastStatus}: ${String(r.text).slice(0, 400)}`;
+        if (!fresh.length) break; // trang trống hoặc toàn trận đã có -> hết
+      }
+      stats.push(`${sport} ${day}: ${seenIds.size} trận/${pagesDone} trang${lastStatus && lastStatus !== 200 ? ` (HTTP ${lastStatus})` : ''}`);
+    }
+  }
+  return { objs, stats, sample };
+}
+
 /** Mở trang bằng Chromium, ghi JSON trang tự gọi + gọi thêm chi tiết các trận live thiếu link. */
 async function scrapeViaBrowser() {
   return withPageSession(`${SITE}/`, async ({ page, fetchJson, title, navStatus }) => {
     const bodies = [];
     const urls = [];
+    let scheduleHref = '';
     const onResponse = async (res) => {
       try {
         const t = res.request().resourceType();
@@ -245,6 +309,19 @@ async function scrapeViaBrowser() {
       await sleep(9000);
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
       await sleep(2500);
+      // Danh sách trận ĐANG phát nằm ở trang chủ; trận CHƯA đá (lịch) nằm ở trang \"Trận Đấu\" -> vào đó để trang tự gọi API lịch.
+      const href = await page.evaluate(() => {
+        const a = Array.from(document.querySelectorAll('a[href]')).find((x) => /^\s*(trận đấu|lịch thi đấu|lịch)\s*$/i.test((x.textContent || '').trim()));
+        return a ? a.href : '';
+      }).catch(() => '');
+      scheduleHref = href || '';
+      const target = process.env.XOIGAC_SCHEDULE_URL || href;
+      if (target) {
+        await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 15000 }).catch(() => {});
+        await sleep(7000);
+        await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
+        await sleep(2500);
+      }
     } finally {
       page.off('response', onResponse);
     }
@@ -258,7 +335,17 @@ async function scrapeViaBrowser() {
     const byId = new Map();
     for (const o of raw) {
       const id = String(o.match_id || o.id);
-      byId.set(id, { ...(byId.get(id) || {}), ...o });
+      byId.set(id, mergeMatch(byId.get(id), { ...o, __page: true }));
+    }
+    // Lịch thi đấu đầy đủ (trận CHƯA đá + trận chưa có BLV) lấy thẳng từ API match-list.
+    const sched = await fetchScheduleLists(fetchJson).catch((e) => ({ objs: [], stats: [`lỗi: ${e.message}`], sample: '' }));
+    for (const o of sched.objs) {
+      const id = String(o.match_id || o.id);
+      byId.set(id, mergeMatch(byId.get(id), o));
+    }
+    // Trận chỉ có trong lịch (không BLV phát) mà trạng thái đang live -> bỏ (không có link, tránh hiện \"Chờ BLV\" hàng loạt); trận sắp đá giữ nguyên.
+    for (const [id, o] of byId) {
+      if (o.__sched && !o.__page && !streamsOf(o).length && mapStatus(o).isLive) byId.delete(id);
     }
 
     // Trận live/đang chờ mà danh sách chưa có link -> hỏi chi tiết trong CÙNG phiên trình duyệt.
@@ -266,7 +353,7 @@ async function scrapeViaBrowser() {
     for (const [id, o] of byId) {
       if (detailed >= MAX_DETAIL) break;
       const st = mapStatus(o);
-      if (st.off || st.isFinished || streamsOf(o).length) continue;
+      if (st.off || st.isFinished || (streamsOf(o).length && !onlyBadStreams(o))) continue;
       const bid = broadcasterId(o);
       if (!bid || !st.isLive) continue;
       detailed += 1;
@@ -274,7 +361,7 @@ async function scrapeViaBrowser() {
       const detail = r?.json?.result;
       if (detail && typeof detail === 'object') byId.set(id, { ...o, ...detail });
     }
-    return { list: [...byId.values()], bodies, urls, title, navStatus, detailed };
+    return { list: [...byId.values()], bodies, urls, title, navStatus, detailed, scheduleHref, sched };
   }, { timeoutMs: 25000 });
 }
 
@@ -289,7 +376,11 @@ class XoigacService {
       try {
         const r = await scrapeViaBrowser();
         const list = r.list.map(buildMatch).filter(Boolean);
-        console.log(`[xoigac] trình duyệt: ${r.bodies.length} JSON từ API, ${r.list.length} bản ghi trận -> ${list.length} trận (hỏi chi tiết ${r.detailed} trận live thiếu link)`);
+        console.log(`[xoigac] trình duyệt: ${r.bodies.length} JSON từ API, ${r.list.length} bản ghi trận -> ${list.length} trận (hỏi chi tiết ${r.detailed} trận live thiếu link; trang lịch: ${r.scheduleHref || 'không tìm thấy'})`);
+        const upc = list.filter((m) => m.status.isUpcoming && !m.status.isWaiting).length;
+        console.log(`[xoigac] lịch match-list: ${r.sched.objs.length} trận (${r.sched.stats.join(' | ') || 'không gọi'}) -> sắp đá ${upc} trận`);
+        if (!r.sched.objs.length) console.warn(`[xoigac] API lịch không trả trận nào. Mẫu: ${r.sched.sample || 'không có phản hồi'}`);
+        console.log(`[xoigac] API trang đã gọi: ${r.urls.filter((u) => /coichua/i.test(u)).slice(0, 14).join(' | ') || 'không có'}`);
         if (!list.length) {
           console.warn(`[xoigac] 0 trận (HTTP ${r.navStatus || 'n/a'}, title="${r.title}"). Request trang đã gọi: ${r.urls.slice(0, 15).join(' | ') || 'không có'}`);
           for (const b of r.bodies.slice(0, 4)) console.warn(`[xoigac] mẫu ${b.url.slice(0, 100)}: ${String(b.text).slice(0, 700)}`);
