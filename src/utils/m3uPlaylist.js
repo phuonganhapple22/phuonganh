@@ -212,6 +212,26 @@ function getXoilacEmbedReferer() {
   }
 }
 
+/**
+ * Referer THEO HOST CDN (ưu tiên hơn Referer theo nguồn). FIX (12/12/2026 — "Ném Biên: bóng đá không xem được, bóng chuyền xem được"):
+ * link bóng đá của Ném Biên giờ nằm trên matchora-edge.newpee.workers.dev/hls/<id>/index.m3u8?t=<token>; request thật của trình duyệt
+ * (bắt DevTools) gửi Origin + Referer https://matchora.pro/ (KHÔNG phải nembientv.com như CDN play.saigon8386.live của bóng chuyền) nên
+ * gửi Referer nembientv.com / không gửi gì thì worker từ chối. Đổi domain bằng MATCHORA_REFERER.
+ */
+function getKnownHostReferer(url) {
+  let host = '';
+  try {
+    host = new URL(url).hostname;
+  } catch {
+    return null;
+  }
+  if (/(^|\.)newpee\.workers\.dev$/i.test(host) || /(^|\.)matchora\.[a-z]+$/i.test(host)) {
+    const raw = String(process.env.MATCHORA_REFERER || 'https://matchora.pro').trim().replace(/\/+$/, '');
+    return `${raw}/`;
+  }
+  return null;
+}
+
 const IPTV_REFERER_PROBE_TIMEOUT_MS = 4000;
 // null nằm trong danh sách nghĩa là "không gửi Referer nào" — luôn xếp
 // CUỐI khi không nhớ được lựa chọn thắng trước đó (xem workingRefererByHost),
@@ -280,6 +300,9 @@ async function resolveIptvReferer(url, source) {
   // FIX (25/09/2026): Kiểm tra override env var trước
   const override = getOverrideReferer(source);
   if (override) return override;
+
+  const hostReferer = getKnownHostReferer(url);
+  if (hostReferer) return hostReferer;
 
   // FIX (19/10/2026): Xôi Lạc — không dò. Stream.referer (origin trang nhúng thật của từng
   // kênh) đã được ưu tiên ở matchesToPlaylistEntries(); tới đây chỉ khi thiếu field đó thì
@@ -503,7 +526,7 @@ export function buildM3uPlaylist(entries = [], options = {}) {
       // FIX (29-30/09/2026): CDN của Phá Làng (pull.digitalcdn.net) và Giờ Vàng
       // (vcdn.cloud) cần thêm Origin như trình duyệt thật — chỉ gắn cho 2 nguồn
       // này để không ảnh hưởng các nguồn đang chạy tốt.
-      if (entry.iptvReferer && ['phalang', 'giovang', 'gavang', 'xoigac'].includes(getSourceKey(match))) {
+      if (entry.iptvReferer && ['phalang', 'giovang', 'gavang', 'xoigac', 'nembientv'].includes(getSourceKey(match))) {
         try { headerParts.push(`Origin=${new URL(entry.iptvReferer).origin}`); } catch { /* referer không hợp lệ -> bỏ Origin */ }
       }
       outUrl = `${url}|${headerParts.join('&')}`;
@@ -691,6 +714,8 @@ export async function matchesToPlaylistEntries(matches = [], { baseUrl = '' } = 
         const overrideReferer = getOverrideReferer(sourceKey);
         entry.iptvReferer = overrideReferer
           ? overrideReferer
+          : getKnownHostReferer(finalUrl)
+            ? getKnownHostReferer(finalUrl)
           : entry.stream?.referer
             ? entry.stream.referer
             : finalUrl
