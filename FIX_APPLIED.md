@@ -638,3 +638,35 @@ Loi: Xoi Che da co nhieu tran Ngoai hang Anh nhung van thieu vai tran (Liverpool
 ## Luu y
 - CHUA test voi du lieu that. Xem log `[xoigac] lich match-list: ... football 2026-12-12: N tran/M trang` — neu con "het gio, lay do" thi tang `XOIGAC_SCRAPE_BUDGET_SEC` (toi da nen < 85) hoac dat `XOIGAC_SPORTS=football`.
 - Tran DANG da (da qua gio bong lan) ma khong co BLV phat thi bi bo co chu y (khong co link, tranh "Cho BLV" hang loat) — nen tran EPL hom nay da bat dau ma chua co BLV se khong hien; tran chua da van hien.
+
+---
+
+# FIX XOI GAC: TRANG /d/Matches CO TRAN NHUNG DANH SACH SAP DA KHONG CO — 12/12/2026
+
+Bat DevTools trang /d/Matches cho thay ngoai `match-list/football/<ngay>/<trang>?limit=10` trang con goi:
+- `GET api.coichua.live/v1/schedules/get_options/?date=<ngay>&language=vi` -> danh sach GIAI co tran trong ngay (kem id giai, vd `jednm9whz0ryox8`).
+- `GET .../match-list/football/<ngay>/1?limit=10&league=<id>&language=vi` -> chi tran cua 1 giai.
+Bong da 1 ngay co hang tram tran nen lat het trang rat lau/bi cat -> tran giai lon (Ngoai hang Anh...) co the khong kip vao.
+
+## Da sua
+- `src/services/xoigac.service.js`:
+  - Moi ngay goi `get_options`, GIU cac giai lon (cung bo loc giai `shouldDropMatch` cua project), roi goi thang tung giai voi `&league=<id>` TRUOC, sau do moi lat trang chung (cach cu) bang thoi gian con lai. Khong doc duoc get_options / khong co giai nao dung -> tu chay cach cu. Tran trung giua 2 cach duoc loai theo match_id.
+  - Env: `XOIGAC_LEAGUE_TARGET=0` (tat), `XOIGAC_LEAGUE_MAX` (toi da giai/ngay, mac dinh 40); `XOIGAC_SCHEDULE_CONCURRENCY` mac dinh 3.
+  - Log phieu loc: `[xoigac] tab upcoming: tong N -> chua ket thuc -> dung tab -> qua loc giai -> con M`, va `get_options <ngay>: X giai -> giu Y: <ten giai>` trong dong `lich match-list`.
+- `src/services/playlistBuilder.service.js`: cua so "sap da" rieng cho Xoi Gac `XOIGAC_UPCOMING_HOURS` mac dinh 36h (truoc dung chung 24h nen tran chieu/toi ngay mai bi loai khi xem buoi toi).
+
+## Luu y
+- Schema `get_options` chua biet (chi co URL) nen code quet sau tim object co id giai (chuoi chu-so 10-24 ky tu) + ten; da test voi du lieu gia, CHUA test voi du lieu that. Xem dong log `get_options ...` de biet no doc duoc bao nhieu giai.
+
+---
+
+# FIX XOI GAC — DANH SACH TRAN TRONG NGAY BI THIEU — 12/12/2026
+
+Nguyen nhan co the: khi lat trang lich (match-list), 1 trang loi tam thoi (429/5xx/timeout) lam DUNG ca chuoi -> mat het cac trang sau (vd trang co tran Ngoai hang Anh); API co `pagination.total_page` nhung code khong dung; khi het gio, cac cap ngay mai co the chen truoc cap hom nay.
+
+## Da sua — `src/services/xoigac.service.js` (khong xoa file nao)
+- Moi trang lich thu lai toi 3 lan (tru 404/400); trang loi chi bi bo qua khi da biet tong so trang, khong dung ca chuoi.
+- Doc `pagination.total_page` de lat dung den trang cuoi (khong dua vao "trang ngan hon limit").
+- Sap xep lai cac cap mon/ngay: HOM NAY truoc, ngay sau sau -> neu het gio thi chi mat phan ngay mai.
+- Log `[xoigac] lich match-list: ... (HTTP xxx)` cho thay tung giai/ngay lay duoc bao nhieu tran / bao nhieu trang. Neu van thieu, gui dong log nay.
+- CHUA test voi API that (sandbox khong truy cap duoc coichua.live).
