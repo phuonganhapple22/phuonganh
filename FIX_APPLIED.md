@@ -5,6 +5,7 @@ Loi: bong da Khan Dai, Nem Bien khong phat duoc tren VLC PC.
 - Them `src/utils/matchoraProbe.js`: do link matchora bang dung header VLC gui (Referer + User-Agent); bo link 401/403/404/410 (chi khi da co link matchora khac song, tranh mat sach khi CI bi chan).
 - `src/utils/m3uPlaylist.js`: goi buoc kiem tra khi tao playlist; dinh dang -app them Origin cho link matchora cua moi nguon (truoc day Khan Dai bi thieu).
 - Xem log workflow dong `[matchora]` de biet ly do. CHUA thu voi link that.
+- Bo sung: loai link co doan video la anh PNG (VLC khong phat duoc), log ghi `png-segment`.
 
 ---
 
