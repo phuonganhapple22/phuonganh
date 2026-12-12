@@ -670,3 +670,7 @@ Nguyen nhan co the: khi lat trang lich (match-list), 1 trang loi tam thoi (429/5
 - Sap xep lai cac cap mon/ngay: HOM NAY truoc, ngay sau sau -> neu het gio thi chi mat phan ngay mai.
 - Log `[xoigac] lich match-list: ... (HTTP xxx)` cho thay tung giai/ngay lay duoc bao nhieu tran / bao nhieu trang. Neu van thieu, gui dong log nay.
 - CHUA test voi API that (sandbox khong truy cap duoc coichua.live).
+
+## Bo sung (12/12/2026) — tran dang live (vd Liverpool - Leeds) khong hien
+- Nguyen nhan: tran chi co trong API lich (khong o trang chu) + chua co link `stream_pull` bi XOA ngay truoc buoc hoi API chi tiet; ngoai ra link nam o `broadcasters[].live_stream` (chuoi) khong duoc doc, `is_live=false` cua danh sach lam bo link.
+- Sua `xoigac.service.js`: doc them `live_stream`; coi broadcaster la live theo trang thai tran; hoi API chi tiet de lay link CDN (dah1.flyzjg.com) TRUOC, chi xoa tran sau khi hoi chi tiet van khong co link; bo qua giai co/minor khi hoi chi tiet de khong het luot (MAX_DETAIL=25).

@@ -92,14 +92,17 @@ function broadcasterList(o) {
 function streamsOf(o) {
   const found = [];
   for (const b of broadcasterList(o)) {
-    const urls = [...(Array.isArray(b.stream_pull) ? b.stream_pull : []), b.stream_url, b.play_url, b.hls_url].filter(isStreamUrl);
+    // FIX (12/12/2026 — "Liverpool-Leeds đang đá mà không có"): API lịch đặt link ở broadcasters[].live_stream (chuỗi, hoặc {pull}) — trước không đọc.
+    const ls = b.live_stream;
+    const urls = [...(Array.isArray(b.stream_pull) ? b.stream_pull : []), b.stream_url, b.play_url, b.hls_url,
+      ...(typeof ls === 'string' ? [ls] : [ls?.pull, ls?.url, ls?.hls])].filter(isStreamUrl);
     for (const u of urls) {
       found.push({
         id: String(b.profile_id || b.profile?.id || b.user_name || u),
         name: b.nickname || b.profile?.nickname || 'BLV',
         avatar: b.profile?.avatar || '',
         streamUrl: u,
-        isLive: b.is_live !== false
+        isLive: true
       });
     }
   }
@@ -480,9 +483,6 @@ async function scrapeViaBrowser() {
       byId.set(id, mergeMatch(byId.get(id), o));
     }
     // Trận chỉ có trong lịch (không BLV phát) mà trạng thái đang live -> bỏ (không có link, tránh hiện \"Chờ BLV\" hàng loạt); trận sắp đá giữ nguyên.
-    for (const [id, o] of byId) {
-      if (o.__sched && !o.__page && !streamsOf(o).length && mapStatus(o).isLive) byId.delete(id);
-    }
 
     // Trận live/đang chờ mà danh sách chưa có link -> hỏi chi tiết trong CÙNG phiên trình duyệt.
     let detailed = 0;
@@ -493,6 +493,7 @@ async function scrapeViaBrowser() {
       if (st.off || st.isFinished || (streamsOf(o).length && !onlyBadStreams(o))) continue;
       const bid = broadcasterId(o);
       if (!bid || !st.isLive) continue;
+      if (shouldDropMatch({ sport: String(o.sports || o.sport || 'football').toLowerCase(), competition: { name: o.league?.name || '' } }, 'xoigac')) continue;
       needDetail.push({ id, o, bid });
     }
     let nd = 0;
@@ -507,6 +508,10 @@ async function scrapeViaBrowser() {
       }
     };
     await Promise.all([detailWorker(), detailWorker(), detailWorker()]);
+    // Trận chỉ có trong lịch, đang live mà SAU KHI hỏi chi tiết vẫn không có link -> bỏ (tránh \"Chờ BLV\" hàng loạt). Trận có link thì giữ.
+    for (const [id, o] of byId) {
+      if (o.__sched && !o.__page && !streamsOf(o).length && mapStatus(o).isLive) byId.delete(id);
+    }
     console.log(`[xoigac] scrape xong sau ${((Date.now() - startedAt) / 1000).toFixed(1)}s / ngân sách ${Math.round(SCRAPE_BUDGET_MS / 1000)}s`);
     return { list: [...byId.values()], bodies, urls, title, navStatus, detailed, scheduleHref, sched };
   }, { timeoutMs: 25000 });
