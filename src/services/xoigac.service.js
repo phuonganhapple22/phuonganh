@@ -23,11 +23,13 @@ const EXTRA_LIST_PATHS = String(process.env.XOIGAC_LIST_PATHS || '/v1/schedules?
 //   GET {API}/v2/schedules/match-list/<sport>/<YYYY-MM-DD 00:00:00>/<YYYY-MM-DD 23:59:59>/<trang>?limit=10&language=vi
 // Trang chỉ gọi trang 1 / 10 trận bóng đá nên cách cũ (chờ trang tự gọi) không bao giờ đủ -> giờ TỰ GỌI thẳng API này
 // cho từng môn x từng ngày (hôm nay..+N ngày, giờ VN) x lật hết các trang. Đổi bằng XOIGAC_SPORTS / XOIGAC_SCHEDULE_DAYS / XOIGAC_SCHEDULE_LIMIT.
-const SCHEDULE_SPORTS = String(process.env.XOIGAC_SPORTS || 'football,basketball,volleyball,tennis,badminton')
+const SCHEDULE_SPORTS = String(process.env.XOIGAC_SPORTS || 'football,volleyball,tennis,badminton')
   .split(',').map((x) => x.trim()).filter(Boolean);
 const SCHEDULE_DAYS = (() => { const n = Number(process.env.XOIGAC_SCHEDULE_DAYS); return Number.isFinite(n) && n >= 1 ? Math.min(n, 4) : 2; })();
-const SCHEDULE_LIMIT = (() => { const n = Number(process.env.XOIGAC_SCHEDULE_LIMIT); return Number.isFinite(n) && n >= 1 ? Math.min(n, 100) : 50; })();
-const SCHEDULE_MAX_PAGES = 8;
+const SCHEDULE_LIMIT = (() => { const n = Number(process.env.XOIGAC_SCHEDULE_LIMIT); return Number.isFinite(n) && n >= 1 ? Math.min(n, 100) : 10; })();
+const SCHEDULE_MAX_PAGES = 30;
+// Bỏ hẳn các môn này khỏi nguồn xoigac (mặc định: bóng rổ). Đổi bằng XOIGAC_EXCLUDE_SPORTS=basketball,tennis hoặc để trống để lấy hết.
+const EXCLUDE_SPORTS = new Set(String(process.env.XOIGAC_EXCLUDE_SPORTS ?? 'basketball').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
 const TTL_MS = 45000;
 const STALE_MAX_MS = 10 * 60 * 1000;
 const MAX_DETAIL = 25;
@@ -54,7 +56,7 @@ const isBadHost = (u) => BAD_HOST_RE.test(String(u || ''));
 const isStreamUrl = (u) => typeof u === 'string' && /^https?:\/\//i.test(u) && /\.(m3u8|flv)(\?|$)/i.test(u);
 
 function teamName(o, side) {
-  const t = o?.[side] || o?.[`${side}_team`] || o?.[`${side}Team`];
+  const t = o?.[side] || o?.[`${side}_team`] || o?.[`${side}Team`] || o?.teams?.[side];
   return (t && typeof t === 'object' ? t.name || t.short_name : '') || o?.[`${side}_name`] || o?.[`${side}_team_name`] || '';
 }
 
@@ -266,19 +268,31 @@ async function fetchScheduleLists(fetchJson) {
       const seenIds = new Set();
       let pagesDone = 0;
       let lastStatus = 0;
+      let limit = SCHEDULE_LIMIT;
       for (let page = 1; page <= SCHEDULE_MAX_PAGES; page += 1) {
-        const url = `${API}/v2/schedules/match-list/${sport}/${day}%2000:00:00/${day}%2023:59:59/${page}?limit=${SCHEDULE_LIMIT}&language=vi`;
-        const r = await fetchJson(url, { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
+        const mk = (lim) => `${API}/v2/schedules/match-list/${sport}/${day}%2000:00:00/${day}%2023:59:59/${page}?limit=${lim}&language=vi`;
+        let url = mk(limit);
+        let r = await fetchJson(url, { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
+        // Server có thể từ chối limit khác 10 (trang chỉ dùng 10) -> thử lại đúng như trang.
+        if (!r?.json && limit !== 10) {
+          limit = 10; url = mk(limit);
+          r = await fetchJson(url, { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
+        }
         lastStatus = r?.status || 0;
         if (!sample && r?.text && !r?.json) sample = `${url.slice(0, 130)} -> HTTP ${lastStatus}: ${String(r.text).slice(0, 300)}`;
         if (!r?.json) break;
         const found = [];
         collectMatchObjects(r.json, found);
+        if (!found.length && !sample) {
+          const top = Object.keys(r.json || {}).join(',');
+          const res = r.json?.result && typeof r.json.result === 'object' ? Object.keys(r.json.result).join(',') : '';
+          sample = `${url.slice(0, 130)} -> HTTP ${lastStatus} keys[${top}] result[${res}]: ${String(r.text).slice(0, 500)}`;
+        }
         const fresh = found.filter((o) => { const id = String(o.match_id || o.id); if (seenIds.has(id)) return false; seenIds.add(id); return true; });
         for (const o of fresh) objs.push({ ...o, __sched: true });
         pagesDone += 1;
-        if (!sample && !found.length) sample = `${url.slice(0, 130)} -> HTTP ${lastStatus}: ${String(r.text).slice(0, 400)}`;
         if (!fresh.length) break; // trang trống hoặc toàn trận đã có -> hết
+        if (found.length < limit) break; // trang cuối
       }
       stats.push(`${sport} ${day}: ${seenIds.size} trận/${pagesDone} trang${lastStatus && lastStatus !== 200 ? ` (HTTP ${lastStatus})` : ''}`);
     }
@@ -375,7 +389,7 @@ class XoigacService {
     c.pending = (async () => {
       try {
         const r = await scrapeViaBrowser();
-        const list = r.list.map(buildMatch).filter(Boolean);
+        const list = r.list.map(buildMatch).filter((m) => m && !EXCLUDE_SPORTS.has(m.sport));
         console.log(`[xoigac] trình duyệt: ${r.bodies.length} JSON từ API, ${r.list.length} bản ghi trận -> ${list.length} trận (hỏi chi tiết ${r.detailed} trận live thiếu link; trang lịch: ${r.scheduleHref || 'không tìm thấy'})`);
         const upc = list.filter((m) => m.status.isUpcoming && !m.status.isWaiting).length;
         console.log(`[xoigac] lịch match-list: ${r.sched.objs.length} trận (${r.sched.stats.join(' | ') || 'không gọi'}) -> sắp đá ${upc} trận`);
