@@ -621,3 +621,20 @@ Loi: Xoi Che da co nhieu tran Ngoai hang Anh nhung van thieu vai tran (Liverpool
 ## Neu van thieu
 - Xem log workflow dong `[leagueFilter:xoiche] bo N tran giai nho: <ten giai> xN [ly do]` — co ten giai + ly do bi loai cua Liverpool - Leeds. Neu la "(giai khac)" thi them `LEAGUE_ALLOW=premier league (giai khac)` tam thoi.
 - Neu KHONG thay tran do trong ca log smart lan leagueFilter thi tran khong co trong API (khong gan BLV) -> khong phai loi loc.
+
+---
+
+# FIX XOI GAC THIEU TRAN NGOAI HANG ANH HOM NAY (chi co ngay mai) — 12/12/2026
+
+## Nguyen nhan
+- Bong da hom nay co hang chuc trang lich match-list (10 tran/trang). Ban sua truoc (ngan sach thoi gian) van lat TUAN TU tung trang va chi con ~22s cho phan lich -> bi cat o han chot, trang chua tran Ngoai hang Anh hom nay khong kip tai ("het gio, lay do" trong log). Ngay mai it tran hon nen du trang som.
+- Ngoai ra bo lich uu tien theo ngay (hom nay -> cac mon) nen bong da ngay mai phai cho cac mon khac.
+
+## Da sua — `src/services/xoigac.service.js`
+- Moi cap mon/ngay tai `XOIGAC_PAGE_BATCH` trang cung luc (mac dinh 5); trang 1 chay rieng de chot `limit`; dung o trang dau tien trong/ngan/loi. (Da chay thu voi du lieu gia: 4 trang bong da + 404 o trang 5-6 -> dung dung, 80/80 tran.)
+- Thu tu lay: theo MON truoc (bong da hom nay + ngay mai di truoc cac mon khac), `XOIGAC_SCHEDULE_CONCURRENCY` mac dinh 2 cap cung luc (toi da ~10 request song song).
+- Trang chu: cho toi khi trang tu goi xong API danh sach (toi da 9s) thay vi ngu cung 9s -> du them thoi gian cho lich.
+
+## Luu y
+- CHUA test voi du lieu that. Xem log `[xoigac] lich match-list: ... football 2026-12-12: N tran/M trang` — neu con "het gio, lay do" thi tang `XOIGAC_SCRAPE_BUDGET_SEC` (toi da nen < 85) hoac dat `XOIGAC_SPORTS=football`.
+- Tran DANG da (da qua gio bong lan) ma khong co BLV phat thi bi bo co chu y (khong co link, tranh "Cho BLV" hang loat) — nen tran EPL hom nay da bat dau ma chua co BLV se khong hien; tran chua da van hien.

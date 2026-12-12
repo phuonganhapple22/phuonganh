@@ -36,7 +36,8 @@ const SCHEDULE_MAX_PAGES = 30;
 // bằng trình duyệt (đã tự gọi thẳng API lịch; bật lại bằng XOIGAC_VISIT_SCHEDULE=1); hỏi chi tiết trận live cũng song song.
 const intEnvX = (name, def, min = 1) => { const n = Number(process.env[name]); return Number.isFinite(n) && n >= min ? Math.floor(n) : def; };
 const SCRAPE_BUDGET_MS = intEnvX('XOIGAC_SCRAPE_BUDGET_SEC', 70, 20) * 1000;
-const SCHEDULE_CONCURRENCY = intEnvX('XOIGAC_SCHEDULE_CONCURRENCY', 4, 1);
+const SCHEDULE_CONCURRENCY = intEnvX('XOIGAC_SCHEDULE_CONCURRENCY', 2, 1); // số cặp môn/ngày chạy cùng lúc
+const PAGE_BATCH = intEnvX('XOIGAC_PAGE_BATCH', 5, 1); // số TRANG của 1 cặp môn/ngày tải song song
 const VISIT_SCHEDULE_PAGE = process.env.XOIGAC_VISIT_SCHEDULE === '1';
 // Bỏ hẳn các môn này khỏi nguồn xoigac (mặc định: bóng rổ). Đổi bằng XOIGAC_EXCLUDE_SPORTS=basketball,tennis hoặc để trống để lấy hết.
 const EXCLUDE_SPORTS = new Set(String(process.env.XOIGAC_EXCLUDE_SPORTS ?? 'basketball').split(',').map((x) => x.trim().toLowerCase()).filter(Boolean));
@@ -270,11 +271,14 @@ function vnDate(plus) {
 /** Gọi API lịch của trang cho từng môn x từng ngày x từng trang (song song theo cặp môn/ngày, có hạn chót); trả về { objs, stats, sample }. */
 async function fetchScheduleLists(fetchJson, deadline = Infinity) {
   const pairs = [];
-  // Hôm nay trước, rồi mới tới các ngày sau; trong 1 ngày thì theo thứ tự SCHEDULE_SPORTS (bóng đá đứng đầu).
-  for (let d = 0; d < SCHEDULE_DAYS; d += 1) for (const sport of SCHEDULE_SPORTS) pairs.push({ sport, day: vnDate(d) });
+  // Theo môn trước (bóng đá đứng đầu SCHEDULE_SPORTS), trong 1 môn thì hôm nay rồi tới các ngày sau -> bóng đá hôm nay + ngày mai luôn được lấy trước các môn khác.
+  for (const sport of SCHEDULE_SPORTS) for (let d = 0; d < SCHEDULE_DAYS; d += 1) pairs.push({ sport, day: vnDate(d) });
   const results = new Array(pairs.length).fill(null);
   let sample = '';
 
+  // FIX (12/12/2026 — "Xôi Gấc không có các trận Ngoại hạng Anh HÔM NAY, chỉ có ngày mai"): bóng đá hôm nay có hàng chục trang (10 trận/trang)
+  // mà bản trước lật TUẦN TỰ từng trang rồi bị cắt ở hạn chót -> trang chứa trận Ngoại hạng Anh hôm nay không kịp tải.
+  // Giờ tải PAGE_BATCH trang cùng lúc (XOIGAC_PAGE_BATCH, mặc định 5), dừng ở trang đầu tiên trống/ngắn/lỗi.
   const runPair = async ({ sport, day }) => {
     const objs = [];
     const seenIds = new Set();
@@ -282,31 +286,43 @@ async function fetchScheduleLists(fetchJson, deadline = Infinity) {
     let lastStatus = 0;
     let limit = SCHEDULE_LIMIT;
     let cut = false;
-    for (let page = 1; page <= SCHEDULE_MAX_PAGES; page += 1) {
-      if (Date.now() >= deadline) { cut = true; break; }
-      const mk = (lim) => `${API}/v2/schedules/match-list/${sport}/${day}%2000:00:00/${day}%2023:59:59/${page}?limit=${lim}&language=vi`;
-      let url = mk(limit);
-      let r = await fetchJson(url, { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
-      // Server có thể từ chối limit khác 10 (trang chỉ dùng 10) -> thử lại đúng như trang.
-      if (!r?.json && limit !== 10) {
-        limit = 10; url = mk(limit);
-        r = await fetchJson(url, { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
-      }
+    const urlOf = (pg, lim) => `${API}/v2/schedules/match-list/${sport}/${day}%2000:00:00/${day}%2023:59:59/${pg}?limit=${lim}&language=vi`;
+    const getPage = (pg, lim) => fetchJson(urlOf(pg, lim), { waitMs: 5000, intervalMs: 1200, credentials: 'omit' }).catch(() => null);
+    // Trả true khi PHẢI dừng (trang cuối / trống / lỗi).
+    const consume = (r, pg, lim) => {
       lastStatus = r?.status || 0;
-      if (!sample && r?.text && !r?.json) sample = `${url.slice(0, 130)} -> HTTP ${lastStatus}: ${String(r.text).slice(0, 300)}`;
-      if (!r?.json) break;
+      if (!sample && r?.text && !r?.json) sample = `${urlOf(pg, lim).slice(0, 130)} -> HTTP ${lastStatus}: ${String(r.text).slice(0, 300)}`;
+      if (!r?.json) return true;
       const found = [];
       collectMatchObjects(r.json, found);
       if (!found.length && !sample) {
         const top = Object.keys(r.json || {}).join(',');
         const res = r.json?.result && typeof r.json.result === 'object' ? Object.keys(r.json.result).join(',') : '';
-        sample = `${url.slice(0, 130)} -> HTTP ${lastStatus} keys[${top}] result[${res}]: ${String(r.text).slice(0, 500)}`;
+        sample = `${urlOf(pg, lim).slice(0, 130)} -> HTTP ${lastStatus} keys[${top}] result[${res}]: ${String(r.text).slice(0, 500)}`;
       }
       const fresh = found.filter((o) => { const id = String(o.match_id || o.id); if (seenIds.has(id)) return false; seenIds.add(id); return true; });
       for (const o of fresh) objs.push({ ...o, __sched: true });
       pagesDone += 1;
-      if (!fresh.length) break; // trang trống hoặc toàn trận đã có -> hết
-      if (found.length < limit) break; // trang cuối
+      if (!fresh.length) return true; // trang trống hoặc toàn trận đã có -> hết
+      if (found.length < lim) return true; // trang cuối
+      return false;
+    };
+
+    // Trang 1 chạy riêng để chốt `limit` (server có thể từ chối limit khác 10 -> thử lại đúng như trang).
+    let r1 = await getPage(1, limit);
+    if (!r1?.json && limit !== 10) { limit = 10; r1 = await getPage(1, limit); }
+    if (consume(r1, 1, limit)) return { objs, stat: `${sport} ${day}: ${seenIds.size} trận/${pagesDone} trang${lastStatus && lastStatus !== 200 ? ` (HTTP ${lastStatus})` : ''}` };
+
+    let page = 2;
+    let stop = false;
+    while (!stop && page <= SCHEDULE_MAX_PAGES) {
+      if (Date.now() >= deadline) { cut = true; break; }
+      const pgs = [];
+      for (let k = 0; k < PAGE_BATCH && page + k <= SCHEDULE_MAX_PAGES; k += 1) pgs.push(page + k);
+      // eslint-disable-next-line no-await-in-loop
+      const rs = await Promise.all(pgs.map((pg) => getPage(pg, limit)));
+      for (let k = 0; k < rs.length; k += 1) { if (consume(rs[k], pgs[k], limit)) { stop = true; break; } }
+      page += pgs.length;
     }
     return { objs, stat: `${sport} ${day}: ${seenIds.size} trận/${pagesDone} trang${lastStatus && lastStatus !== 200 ? ` (HTTP ${lastStatus})` : ''}${cut ? ' (hết giờ, lấy dở)' : ''}` };
   };
@@ -349,9 +365,11 @@ async function scrapeViaBrowser() {
     page.on('response', onResponse);
     try {
       await page.goto(`${SITE}/`, { waitUntil: 'domcontentloaded', timeout: 20000 }).catch(() => {});
-      await sleep(9000);
+      // Chờ tới khi trang tự gọi xong API danh sách (tối đa 9s) thay vì ngủ cứng 9s -> dành thêm thời gian cho lịch.
+      for (let w = 0; w < 18 && !bodies.length; w += 1) await sleep(500);
+      await sleep(1500);
       await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight)).catch(() => {});
-      await sleep(2500);
+      await sleep(2000);
       // Danh sách trận ĐANG phát nằm ở trang chủ; trận CHƯA đá (lịch) nằm ở trang \"Trận Đấu\" -> vào đó để trang tự gọi API lịch.
       const href = await page.evaluate(() => {
         const a = Array.from(document.querySelectorAll('a[href]')).find((x) => /^\s*(trận đấu|lịch thi đấu|lịch)\s*$/i.test((x.textContent || '').trim()));
