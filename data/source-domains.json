@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-15T14:10:52.605Z",
+  "updatedAt": "2026-12-15T14:57:49.315Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.hair",
@@ -10,10 +10,10 @@
       "from": "SOURCE_DOMAINS"
     },
     "gavang": {
-      "url": "https://gavang1.uk",
+      "url": "https://jobs4differentlyabled.in",
       "envVar": "GAVANG_BASE_URL",
       "role": "site",
-      "status": "moved",
+      "status": "blocked",
       "from": "SOURCE_DOMAINS"
     },
     "gavang33": {
@@ -41,7 +41,7 @@
       "url": "https://xoilac-linkbongda.vip",
       "envVar": "XOILAC_DOMAIN",
       "role": "site",
-      "status": "moved",
+      "status": "alive",
       "from": "SOURCE_DOMAINS"
     },
     "xoigac": {
@@ -84,7 +84,8 @@
       "envVar": "CHUOICHIENTV_WATCH_DOMAIN",
       "role": "site",
       "status": "moved",
-      "from": "mặc định"
+      "from": "mặc định",
+      "found": "https://live14.chuoichientv.me"
     },
     "chuoichientv-player": {
       "url": "https://live.chuoichien.tv",
@@ -158,20 +159,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-10-25T20:21:09.050Z",
-      "source": "xoilac",
-      "from": "https://xoilacxcb.tv",
-      "to": "https://xoilacvba.tv",
-      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
-    },
-    {
-      "at": "2026-10-26T02:48:52.816Z",
-      "source": "xoilac",
-      "from": "https://xoilacvba.tv",
-      "to": "https://xoilacvbd.tv",
-      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
-    },
     {
       "at": "2026-10-26T02:48:52.816Z",
       "source": "chuoichientv",
@@ -1557,6 +1544,20 @@
       "from": "https://xoilac-tructiepbongda.ac",
       "to": "https://xoilac-linkbongda.vip",
       "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
+    },
+    {
+      "at": "2026-12-15T14:57:49.315Z",
+      "source": "gavang",
+      "from": "https://gavang1.uk",
+      "to": "https://jobs4differentlyabled.in",
+      "via": "biến thể tên/đuôi (đã xác minh 2 lần: tiêu đề nhắc tên nguồn)"
+    },
+    {
+      "at": "2026-12-15T14:57:49.315Z",
+      "source": "chuoichientv",
+      "from": "https://live05.chuoichientv.me",
+      "to": "https://live05.chuoichientv.me",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn)"
     }
   ]
 }
