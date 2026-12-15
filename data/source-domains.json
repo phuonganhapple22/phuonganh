@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-14T11:16:02.249Z",
+  "updatedAt": "2026-12-15T08:11:29.750Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.hair",
@@ -10,10 +10,10 @@
       "from": "SOURCE_DOMAINS"
     },
     "gavang": {
-      "url": "https://gavang.tech",
+      "url": "https://www.gavangz.co",
       "envVar": "GAVANG_BASE_URL",
       "role": "site",
-      "status": "alive",
+      "status": "moved",
       "from": "SOURCE_DOMAINS"
     },
     "gavang33": {
@@ -158,13 +158,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-10-24T02:44:19.594Z",
-      "source": "xoilac",
-      "from": "https://xoilacxbn.tv",
-      "to": "https://xoilacxca.tv",
-      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
-    },
     {
       "at": "2026-10-25T03:29:53.072Z",
       "source": "xoilac",
@@ -1557,6 +1550,13 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-15T08:11:29.750Z",
+      "source": "gavang",
+      "from": "https://gavang.tech",
+      "to": "https://www.gavangz.co",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn)"
     }
   ]
 }
