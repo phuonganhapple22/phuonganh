@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-15T14:57:49.315Z",
+  "updatedAt": "2026-12-16T05:56:13.647Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.hair",
@@ -38,10 +38,10 @@
       "from": "SOURCE_DOMAINS"
     },
     "xoilac": {
-      "url": "https://xoilac-linkbongda.vip",
+      "url": "https://live.xoilac-tructiepbongda.ac",
       "envVar": "XOILAC_DOMAIN",
       "role": "site",
-      "status": "alive",
+      "status": "moved",
       "from": "SOURCE_DOMAINS"
     },
     "xoigac": {
@@ -84,8 +84,7 @@
       "envVar": "CHUOICHIENTV_WATCH_DOMAIN",
       "role": "site",
       "status": "moved",
-      "from": "mặc định",
-      "found": "https://live14.chuoichientv.me"
+      "from": "mặc định"
     },
     "chuoichientv-player": {
       "url": "https://live.chuoichien.tv",
@@ -159,20 +158,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-10-26T02:48:52.816Z",
-      "source": "chuoichientv",
-      "from": "https://live05.chuoichientv.me",
-      "to": "https://live05.chuoichientv.me",
-      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
-    },
-    {
-      "at": "2026-10-26T13:56:43.233Z",
-      "source": "xoilac",
-      "from": "https://xoilacvbd.tv",
-      "to": "https://xoilacvbe.tv",
-      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
-    },
     {
       "at": "2026-10-26T19:32:02.645Z",
       "source": "gavang",
@@ -1558,6 +1543,20 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn)"
+    },
+    {
+      "at": "2026-12-16T05:56:13.647Z",
+      "source": "xoilac",
+      "from": "https://xoilac-linkbongda.vip",
+      "to": "https://live.xoilac-tructiepbongda.ac",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
+    },
+    {
+      "at": "2026-12-16T05:56:13.647Z",
+      "source": "chuoichientv",
+      "from": "https://live05.chuoichientv.me",
+      "to": "https://live05.chuoichientv.me",
+      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
     }
   ]
 }
