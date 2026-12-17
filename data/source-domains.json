@@ -1,12 +1,12 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-16T09:10:06.382Z",
+  "updatedAt": "2026-12-17T05:46:54.053Z",
   "domains": {
     "giovang": {
-      "url": "https://giovang.hair",
+      "url": "https://giovang.cash",
       "envVar": "GIOVANG_DOMAIN",
       "role": "site",
-      "status": "alive",
+      "status": "moved",
       "from": "SOURCE_DOMAINS"
     },
     "gavang": {
@@ -84,8 +84,7 @@
       "envVar": "CHUOICHIENTV_WATCH_DOMAIN",
       "role": "site",
       "status": "moved",
-      "from": "mặc định",
-      "found": "https://live14.chuoichientv.me"
+      "from": "mặc định"
     },
     "chuoichientv-player": {
       "url": "https://live.chuoichien.tv",
@@ -159,20 +158,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-10-26T20:29:18.989Z",
-      "source": "chuoichientv",
-      "from": "https://live05.chuoichientv.me",
-      "to": "https://live05.chuoichientv.me",
-      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn)"
-    },
-    {
-      "at": "2026-10-27T10:27:18.383Z",
-      "source": "xoilac",
-      "from": "https://xoilacvbe.tv",
-      "to": "https://bluecloudsolutions.com",
-      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
-    },
     {
       "at": "2026-10-27T10:27:18.383Z",
       "source": "chuoichientv",
@@ -1558,6 +1543,20 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn)"
+    },
+    {
+      "at": "2026-12-17T05:46:54.053Z",
+      "source": "giovang",
+      "from": "https://giovang.hair",
+      "to": "https://giovang.cash",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn)"
+    },
+    {
+      "at": "2026-12-17T05:46:54.053Z",
+      "source": "chuoichientv",
+      "from": "https://live05.chuoichientv.me",
+      "to": "https://live05.chuoichientv.me",
+      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
     }
   ]
 }
