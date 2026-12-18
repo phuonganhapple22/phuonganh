@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-18T05:38:28.648Z",
+  "updatedAt": "2026-12-18T14:34:00.878Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.cash",
@@ -38,7 +38,7 @@
       "from": "SOURCE_DOMAINS"
     },
     "xoilac": {
-      "url": "https://xoilacyyd.cc",
+      "url": "https://xoilac-linkbongda.ac",
       "envVar": "XOILAC_DOMAIN",
       "role": "site",
       "status": "moved",
@@ -158,13 +158,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-10-27T23:22:46.636Z",
-      "source": "chuoichientv",
-      "from": "https://live05.chuoichientv.me",
-      "to": "https://live05.chuoichientv.me",
-      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
-    },
     {
       "at": "2026-10-28T20:36:59.744Z",
       "source": "chuoichientv",
@@ -1557,6 +1550,13 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-18T14:34:00.878Z",
+      "source": "xoilac",
+      "from": "https://xoilacyyd.cc",
+      "to": "https://xoilac-linkbongda.ac",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
     }
   ]
 }
