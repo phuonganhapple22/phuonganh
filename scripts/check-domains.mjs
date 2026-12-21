@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import dns from 'node:dns/promises';
 import { pathToFileURL } from 'node:url';
 import { SOURCES, parseSourceDomains, updateSourceDomainsText, parsePinnedKeys } from './source-domains.mjs';
-import { UA, PARKED_RE, CF_CHALLENGE_RE, stripSlash, normHost, hostOf, originOf, looksLikeGamblingPage, isUntrustedRedirectHost } from './domain-utils.mjs';
+import { UA, PARKED_RE, CF_CHALLENGE_RE, stripSlash, normHost, hostOf, originOf, looksLikeGamblingPage, isUntrustedRedirectHost, hostHasBrand } from './domain-utils.mjs';
 
 export { hostOf, originOf };
 
@@ -268,7 +268,9 @@ export async function verifyRedirectTarget(entry, targetUrl, prober, { sleep = d
   if (!origin || !/^https:\/\//i.test(origin)) return fail('địa chỉ đích không phải https');
   if (isUntrustedRedirectHost(host)) return fail(`tên miền đích (${host}) thuộc nhóm không tin cậy (mạng xã hội / rút gọn link / blog miễn phí / nhà bán tên miền / IP trần)`);
   if (!(await prober.resolvesDns(host))) return fail('tên miền đích không phân giải được DNS');
-  const brandInHost = !!entry.brand && host.includes(entry.brand);
+  // Bắt buộc: trang rác sao chép y nguyên giao diện nguồn nên tiêu đề + cấu trúc trang KHÔNG đủ làm bằng chứng.
+  if (!hostHasBrand(host, entry.brand)) return fail(`tên miền đích (${host}) không chứa tên nguồn "${entry.brand}"`);
+  const brandInHost = !!entry.brand;
   const evalProbe = (r) => {
     if (r.state === 'moved') return `đích lại chuyển hướng tiếp sang ${r.newOrigin} (chuỗi chuyển hướng chưa ổn định)`;
     if (r.state === 'blocked') return `đích bị Cloudflare/WAF chặn nên không xác minh được nội dung (${r.reason})`;
@@ -304,7 +306,7 @@ export async function discover(entry, currentUrl, prober, { extra = [], previous
   const expired = () => Date.now() > deadline;
   const groups = [
     ['extra', extra],
-    ['từng dùng trước đây', previous], // domain hay xoay vòng quay lại: thử các domain từng ghi trong lịch sử trước khi dò biến thể
+    ['từng dùng trước đây', previous.filter((u) => hostHasBrand(hostOf(u), entry.brand))], // lịch sử có thể còn domain rác từng nhận nhầm // domain hay xoay vòng quay lại: thử các domain từng ghi trong lịch sử trước khi dò biến thể
     ['biến ứng viên', splitList(env[`${entry.envVar}_CANDIDATES`])],
     ['mirror đã biết', entry.candidates || []],
     // Nguồn đổi CHỮ CÁI trong tên (Xôi Lạc): thử trước các biến thể chung vì đây mới là quy luật thật của nó.
@@ -360,7 +362,9 @@ export async function discover(entry, currentUrl, prober, { extra = [], previous
       // Domain tự sinh kiểu đổi chữ cái (hàng chục nghìn tên) bị Cloudflare chặn thì quá dễ là trang nhái -> không dùng làm phương án dự phòng.
       if (!fallback && !isSwap && entry.brand && r.host.includes(entry.brand)) fallback = r.host;
     }
-    const good = results.find((r) => (r.state === 'alive' || r.state === 'moved') && (!needStruct || r.structOk !== false));
+    // Ứng viên chuyển hướng sang domain không mang tên nguồn -> loại (trừ domain bạn tự nhập).
+    const good = results.find((r) => (r.state === 'alive' || r.state === 'moved') && (!needStruct || r.structOk !== false)
+      && (via === 'extra' || r.state !== 'moved' || hostHasBrand(hostOf(r.newOrigin), entry.brand)));
     if (good) {
       const url = good.state === 'moved' ? good.newOrigin : `https://${good.host}`;
       return { url, via, unverified, rejected, tried, timedOut, fallback };

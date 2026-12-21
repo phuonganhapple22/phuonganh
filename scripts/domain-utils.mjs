@@ -11,6 +11,16 @@ export const CF_CHALLENGE_RE = /(just a moment|attention required|cf-browser-ver
 export const stripSlash = (u) => String(u || '').trim().replace(/\/+$/, '');
 export const normHost = (h) => String(h || '').toLowerCase().replace(/^www\./, '');
 
+// Tên nguồn phải nằm trong TÊN MIỀN CHÍNH (xoilac365xk.co: đạt; lawupdates.com, xoilac.lawupdates.com: loại).
+// Nguồn không khai báo brand thì không áp dụng.
+export function hostHasBrand(host, brand) {
+  if (!brand) return true;
+  const h = normHost(host);
+  const parts = h.split('.').filter(Boolean);
+  const tldParts = /\.(com|net|org|info|biz|edu|gov|co)\.[a-z]{2}$/.test(h) ? 2 : 1;
+  return String(parts[parts.length - tldParts - 1] || '').includes(brand);
+}
+
 export function hostOf(url) {
   try { return new URL(/^https?:\/\//i.test(url) ? url : `https://${url}`).hostname; } catch { return ''; }
 }

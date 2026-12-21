@@ -7,7 +7,7 @@
 //   - (HTTP < 400 và [nội dung có tên nguồn HOẶC tên miền mới chứa "brand" của nguồn])
 //     hoặc (bị Cloudflare chặn nhưng tên miền mới chứa "brand" — SPA/Cloudflare không đọc được chữ)
 
-import { UA, PARKED_RE, CF_CHALLENGE_RE, stripSlash, normHost, hostOf, originOf, looksLikeGamblingPage, isUntrustedRedirectHost } from './domain-utils.mjs';
+import { UA, PARKED_RE, CF_CHALLENGE_RE, stripSlash, normHost, hostOf, originOf, looksLikeGamblingPage, isUntrustedRedirectHost, hostHasBrand } from './domain-utils.mjs';
 
 export async function resolveRedirect(entry, currentUrl, { fetchImpl = globalThis.fetch, timeoutMs = 10000 } = {}) {
   const curHost = normHost(hostOf(currentUrl));
@@ -47,12 +47,13 @@ export async function resolveRedirect(entry, currentUrl, { fetchImpl = globalThi
   const lower = body.toLowerCase();
   const h = (n) => (res.headers && typeof res.headers.get === 'function' ? res.headers.get(n) || '' : '');
   const newUrl = originOf(res.url);
-  const brandHit = !!entry.brand && finalHost.includes(entry.brand);
+  const brandHit = !!entry.brand && hostHasBrand(finalHost, entry.brand);
   const keywordHit = (entry.keywords || []).some((k) => lower.includes(k.toLowerCase()));
   const cfBlocked = [401, 403, 429, 503].includes(res.status)
     && (h('cf-ray') || /cloudflare/i.test(h('server')) || h('cf-mitigated') || CF_CHALLENGE_RE.test(body));
 
   if (isUntrustedRedirectHost(finalHost)) return { moved: true, accepted: false, newUrl, reason: 'tên miền đích không tin cậy (mạng xã hội/rút gọn link/trang dựng sẵn/IP)' };
+  if (entry.brand && !brandHit) return { moved: true, accepted: false, newUrl, reason: 'tên miền đích không chứa tên nguồn' };
   if (PARKED_RE.test(body)) return { moved: true, accepted: false, newUrl, reason: 'trang đích là trang đỗ tên miền / rao bán' };
   if (looksLikeGamblingPage(body)) return { moved: true, accepted: false, newUrl, reason: 'trang đích là trang cá cược/nhà cái, không phải trang xem bóng đá' };
   if (res.status < 400 && (keywordHit || brandHit)) return { moved: true, accepted: true, newUrl, reason: keywordHit ? 'nội dung trang đích đúng nguồn' : 'tên miền mới chứa tên nguồn' };

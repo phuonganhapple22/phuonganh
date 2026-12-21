@@ -505,9 +505,13 @@ function embedReferers() {
   return [...new Set([lastGoodEmbedReferer, xoilacBase(), XOILAC_CONFIGURED_URL, XOILAC_SCORE_ORIGIN, ...XOILAC_EXTRA_REFERERS].map((o) => originOf(o)).filter(Boolean))];
 }
 
+// Chỉ nhận domain có "xoilac" trong tên miền chính (chặn trang rác sao chép giao diện).
+const isXoilacOrigin = (u) => /^https?:\/\/([^/]+\.)?[a-z0-9-]*xoilac[a-z0-9-]*\.[a-z]+(\.[a-z]{2})?(:\d+)?$/i.test(originOf(u));
+const xoilacHistory = () => historyDomains(XOILAC_KEY).filter(isXoilacOrigin);
+
 function adoptXoilacDomain(origin, why) {
   const o = originOf(origin);
-  if (!o || o === xoilacBase()) return false;
+  if (!o || o === xoilacBase() || !isXoilacOrigin(o)) return false;
   console.log(`[xoilac] dùng domain thật: ${xoilacBase()} -> ${o} (${why})`);
   setLiveDomain(XOILAC_KEY, o);
   client.defaults.baseURL = o;
@@ -534,7 +538,7 @@ const hasHomepageStructure = (html) => /main-grid-match/i.test(String(html || ''
  * Domain lỗi (403/mạng/trang nhái không có cấu trúc) bị bỏ qua BAD_BASE_TTL_MS để không thử lại mỗi chu kỳ.
  */
 async function fetchHomepageHtml() {
-  const all = [...new Set([xoilacBase(), XOILAC_CONFIGURED_URL, ...XOILAC_FALLBACK_DOMAINS, ...historyDomains(XOILAC_KEY), ...pageHintHosts].map((o) => originOf(o)).filter(Boolean))];
+  const all = [...new Set([xoilacBase(), XOILAC_CONFIGURED_URL, ...XOILAC_FALLBACK_DOMAINS, ...xoilacHistory(), ...pageHintHosts].map((o) => originOf(o)).filter(Boolean))];
   const now = Date.now();
   const usable = all.filter((b) => (badBases.get(b) || 0) <= now);
   const order = usable.length ? usable : all; // tất cả đều "xấu" -> vẫn phải thử lại
@@ -544,8 +548,13 @@ async function fetchHomepageHtml() {
     try {
       const res = await client.get('/', { baseURL: base });
       const html = typeof res.data === 'string' ? res.data : String(res.data || '');
-      rememberPageHints(html);
       const finalOrigin = originFromResponse(res) || base;
+      if (finalOrigin !== originOf(base) && !isXoilacOrigin(finalOrigin)) {
+        badBases.set(base, Date.now() + BAD_BASE_TTL_MS);
+        lastError = new Error(`${base} chuyển hướng sang domain lạ ${finalOrigin}`);
+        continue;
+      }
+      rememberPageHints(html);
       if (!hasHomepageStructure(html)) {
         // Trang 200 nhưng không phải trang Xôi Lạc thật (trang nhái/đỗ tên miền) -> không tin, thử domain khác.
         badBases.set(base, Date.now() + BAD_BASE_TTL_MS);
@@ -588,7 +597,7 @@ function onEmbedForbidden(embedUrl, triedReferers) {
 
 async function handleStaleDomain(sampleEmbed, triedReferers) {
   const tried = new Set(triedReferers.map((o) => originOf(o)));
-  const cands = [...new Set([...XOILAC_FALLBACK_DOMAINS, ...historyDomains(XOILAC_KEY), ...pageHintHosts].map((o) => originOf(o)).filter(Boolean))].filter((o) => !tried.has(o));
+  const cands = [...new Set([...XOILAC_FALLBACK_DOMAINS, ...xoilacHistory(), ...pageHintHosts].map((o) => originOf(o)).filter(Boolean))].filter((o) => !tried.has(o));
   console.warn(`[xoilac] trang nhúng từ chối mọi Referer (${[...tried].join(', ')}) — dò ${cands.length} domain dự phòng: ${cands.slice(0, 8).join(', ') || '(không có)'}`);
   for (const cand of cands) {
     try {
@@ -596,6 +605,7 @@ async function handleStaleDomain(sampleEmbed, triedReferers) {
       const html = typeof res.data === 'string' ? res.data : String(res.data || '');
       if (!hasHomepageStructure(html)) continue;
       const finalOrigin = originFromResponse(res) || cand;
+      if (finalOrigin !== originOf(cand) && !isXoilacOrigin(finalOrigin)) continue;
       // Domain chỉ được nhận khi TRANG NHÚNG thật sự chấp nhận nó làm Referer (bằng chứng mạnh nhất).
       const probe = await embedClient.get(sampleEmbed, { headers: { Referer: `${finalOrigin}/`, Origin: finalOrigin }, validateStatus: () => true });
       if (probe.status >= 200 && probe.status < 400) {
