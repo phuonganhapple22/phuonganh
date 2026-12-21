@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-21T02:18:29.374Z",
+  "updatedAt": "2026-12-21T14:46:42.755Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.cash",
@@ -10,7 +10,7 @@
       "from": "SOURCE_DOMAINS"
     },
     "gavang": {
-      "url": "https://media-gavang.tech",
+      "url": "https://gavangz.store",
       "envVar": "GAVANG_BASE_URL",
       "role": "site",
       "status": "moved",
@@ -165,13 +165,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-11-01T12:45:37.039Z",
-      "source": "chuoichientv",
-      "from": "https://live05.chuoichientv.me",
-      "to": "https://live05.chuoichientv.me",
-      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
-    },
     {
       "at": "2026-11-01T18:20:22.547Z",
       "source": "xoilac",
@@ -1564,6 +1557,13 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-21T14:46:42.755Z",
+      "source": "gavang",
+      "from": "https://media-gavang.tech",
+      "to": "https://gavangz.store",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn)"
     }
   ]
 }
