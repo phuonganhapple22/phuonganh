@@ -64,7 +64,7 @@ const SOURCE_LABELS = {
   xoiche: 'Xoi Che TV',
   khandaitv: 'Khan Dai TV',
   nembientv: 'NemBien TV',
-  vuasanco: 'Vua San Co TV'
+  vuasanco: 'Vua Sân Cỏ TV'
 };
 
 const SOURCE_SHORT = {
