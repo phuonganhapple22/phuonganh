@@ -52,6 +52,9 @@ export const SOURCES = [
   { key: 'khandaitv', brand: 'khandai', label: 'Khán Đài', role: 'site', envVar: 'KHANDAITV_DOMAIN', defaultUrl: 'https://khandaia.one', keywords: ['khandai', 'khán đài', 'khan dai'], candidates: ['https://khandaia.one', 'https://khandai2.com', 'https://khandai3.link'], autoFix: true },
   // NemBienTV (nembientv.com — THÊM 09/12/2026): cùng engine với Khán Đài nhưng là nguồn RIÊNG (nembientv.service.js).
   { key: 'nembientv', brand: 'nembien', label: 'Ném Biên', role: 'site', envVar: 'NEMBIENTV_DOMAIN', defaultUrl: 'https://nembientv.com', keywords: ['nembien', 'ném biên', 'nem bien'], candidates: ['https://nembientv.com'], autoFix: true },
+  // VuaSanCo (vscvn.com — THÊM 21/12/2026): WordPress + plugin gwd-livestream, API cùng origin (/api/livestream/matches/).
+  // Có Chromium headless dự phòng trong vuasanco.service.js nên KHÔNG đặt plainHttp (403 khi gọi thẳng chưa chắc là hỏng).
+  { key: 'vuasanco', brand: 'vscvn', label: 'Vua Sân Cỏ', role: 'site', envVar: 'VUASANCO_DOMAIN', defaultUrl: 'https://vscvn.com', keywords: ['vuasanco', 'vua sân cỏ', 'vua san co', 'vsc'], candidates: ['https://vscvn.com'], autoFix: true },
   { key: 'phalang', brand: 'phalang', label: 'Phá Làng', role: 'site', envVar: 'PHALANG_DOMAIN', defaultUrl: 'https://phalang.live', keywords: ['phalang', 'phá làng', 'pha lang'], autoFix: true },
   // Chuối Chiên: code TỰ DÒ liveNN.chuoichientv.me; biến *_WATCH_DOMAIN sẽ ÉP cố định 1 domain
   // nên script KHÔNG tự ghi biến này (chỉ báo cáo).

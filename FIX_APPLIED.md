@@ -1,3 +1,27 @@
+# THEM NGUON VUA SAN CO / VSC (vscvn.com) - 21/12/2026
+
+Yeu cau: them nguon moi (request curl HEAD toi station1-global.ebaclofen.org/hls/maya-....m3u8, Origin/Referer https://vscvn.com/) vao du an nhu 1 nguon rieng, key `vuasanco`.
+
+## Du lieu da doi chieu (tu file vuasanco.txt = HTML trang chu vscvn.com)
+- Trang goi API cung origin: `GET /api/livestream/matches/?sortCompetition=desc&filter=live` va `GET /api/matches/?...&statuses=LIVE&returnList=info&returnList=livestreams`.
+- Moi tran co `livestreams.links[]`: `url` (m3u8 sach, chinh la link trong request curl) + `linkHls` (link ky token co han) + `isStreaming`.
+- CDN (ebaclofen.org, losartang.org) nhan Origin/Referer `https://vscvn.com/`.
+
+## Da them / sua (co ban sao trong folder `changed-files/`)
+- MOI `src/services/vuasanco.service.js`: lay tran LIVE theo 4 tang du phong (API livestream -> API matches -> JSON nhung trong HTML trang chu -> Chromium headless), lay tran SAP DA tu /api/matches/ (loc statusId=1). Link: BLV "Nha Dai" uu tien `url` sach, `linkHls` lam du phong; BLV khac (VSC) uu tien `linkHls` da ky. Bo link `isStreaming=false`.
+- `src/services/playlistBuilder.service.js`: import + goi live/upcoming + nhanh resolveStreams + timeout 15s cho `vuasanco`.
+- `src/utils/playerGet.js`: nhan, thu tu nhom (SOURCE_GROUP_ORDER), cong tac bat/tat, lối tat streamsFromMatchCard.
+- `src/utils/m3uPlaylist.js`: Referer `https://vscvn.com/` cho `vuasanco` + them Origin cho dinh dang -app.
+- `scripts/source-domains.mjs`, `data/source-domains.txt`, `env.example`: khai bao domain `VUASANCO_DOMAIN` (workflow Check Domains tu theo doi).
+- `public/playlists/source-vuasanco(.m3u|-app.m3u)`: file giu cho (workflow tu ghi de).
+
+## CHUA lam duoc / can ban kiem tra
+- Zip khong co thu muc `pages/` (khong thay `pages/api/proxy/hls.js`, `pages/index.jsx`). Neu project that co file proxy do, them `vuasanco` vao REFERER_CANDIDATES_BY_SOURCE trong do (cung gia tri nhu m3uPlaylist.js) — xem `HUONG_DAN_THEM_VUASANCO.md`.
+- Sandbox khong truy cap duoc vscvn.com: logic doc du lieu da chay thu tren du lieu THAT trong file HTML (5 tran live, 2 BLV) nhung chua goi mang that. Sap da: da dung request that (statuses=UPCOMING, returnList lap khoa, phan trang 50/trang) do nguoi dung gui — chay thu voi server gia, chua goi mang that.
+- Giai nho/hang 2 (Hong Kong D2, Hai Nam...) hien vao playlist. Muon loc: `LEAGUE_FILTER_SOURCES=xoilac,xoigac,xoiche,vuasanco`.
+
+---
+
 # KIEM TRA LINK MATCHORA (bong da Khan Dai / Nem Bien) - 12/12/2026
 
 Loi: bong da Khan Dai, Nem Bien khong phat duoc tren VLC PC.

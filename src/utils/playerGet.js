@@ -63,7 +63,8 @@ const SOURCE_LABELS = {
   xoigac: 'Xoi Gac TV',
   xoiche: 'Xoi Che TV',
   khandaitv: 'Khan Dai TV',
-  nembientv: 'NemBien TV'
+  nembientv: 'NemBien TV',
+  vuasanco: 'Vua San Co TV'
 };
 
 const SOURCE_SHORT = {
@@ -78,7 +79,8 @@ const SOURCE_SHORT = {
   xoiche: 'Xôi Chè',
   xoigac: 'Xôi Gấc', // FIX (05/10/2026): tên đúng là "Xôi Gấc" (trước ghi nhầm "Xôi Gác") — đây là tên group-title trong file .m3u
   khandaitv: 'Khán Đài',
-  nembientv: 'Ném Biên'
+  nembientv: 'Ném Biên',
+  vuasanco: 'Vua Sân Cỏ'
 };
 
 // Thứ tự nhóm theo nguồn dùng chung cho danh sách trên trang quét lẫn file
@@ -91,7 +93,7 @@ const SOURCE_SHORT = {
 // FIX (27/09/2026 — theo yêu cầu, thêm Bông Lau TV): xem bonglau.service.js
 // — ĐÃ BÁO TRƯỚC nguồn này dùng CHUNG API/CDN/pool trận với chuoichientv
 // (chỉ khác domain/giao diện), người dùng vẫn muốn tách thành nguồn riêng.
-export const SOURCE_GROUP_ORDER = ['giovang', 'chuoichientv', 'phalang', 'gavang', 'saoke', 'gavang33', 'bonglau', 'xoilac', 'xoigac', 'xoiche', 'khandaitv', 'nembientv'];
+export const SOURCE_GROUP_ORDER = ['giovang', 'chuoichientv', 'phalang', 'gavang', 'saoke', 'gavang33', 'bonglau', 'xoilac', 'xoigac', 'xoiche', 'khandaitv', 'nembientv', 'vuasanco'];
 
 // Danh sách nguồn dùng để vẽ công tắc bật/tắt trên giao diện. Giữ đồng bộ
 // với SOURCE_GROUP_ORDER — mỗi nguồn 1 công tắc, người dùng tự chọn nguồn
@@ -138,7 +140,8 @@ export const SOURCE_TOGGLE_LIST = [
   { key: 'xoigac', label: 'Xôi Gấc' },
   { key: 'xoiche', label: 'Xôi Chè' },
   { key: 'khandaitv', label: 'Khán Đài' },
-  { key: 'nembientv', label: 'Ném Biên' }
+  { key: 'nembientv', label: 'Ném Biên' },
+  { key: 'vuasanco', label: 'Vua Sân Cỏ' }
 ];
 
 // Bump the key once so an old browser setting cannot hide every source after
@@ -416,7 +419,7 @@ export function streamsFromMatchCard(match) {
     return list.length ? list : null;
   }
 
-  if (match?.source !== 'chuoichientv' && match?.source !== 'phalang' && match?.source !== 'gavang' && match?.source !== 'saoke' && match?.source !== 'gavang33' && match?.source !== 'bonglau' && match?.source !== 'xoilac' && match?.source !== 'xoigac' && match?.source !== 'xoiche' && match?.source !== 'khandaitv' && match?.source !== 'nembientv') return null;
+  if (match?.source !== 'chuoichientv' && match?.source !== 'phalang' && match?.source !== 'gavang' && match?.source !== 'saoke' && match?.source !== 'gavang33' && match?.source !== 'bonglau' && match?.source !== 'xoilac' && match?.source !== 'xoigac' && match?.source !== 'xoiche' && match?.source !== 'khandaitv' && match?.source !== 'nembientv' && match?.source !== 'vuasanco') return null;
 
   const fromCommentators = (match.commentators || match.streamers || [])
     .filter((c) => c.streamUrl || c.link || c.m3u8Url)

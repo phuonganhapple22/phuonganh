@@ -188,6 +188,9 @@ const REFERER_CANDIDATES_BY_SOURCE = {
   ],
   // NemBienTV (09/12/2026 — bắt DevTools): CDN play.saigon8386.live nhận Origin/Referer https://nembientv.com/. GIỮ ĐỒNG BỘ với hls.js.
   nembientv: [`${String(process.env.NEMBIENTV_DOMAIN || 'https://nembientv.com').replace(/\/+$/, '')}/`, null],
+  // VuaSanCo (21/12/2026 — bắt DevTools): CDN station1-global.ebaclofen.org / broadcaster-station.ebaclofen.org / wncdnhls-global.losartang.org
+  // nhận Origin + Referer https://vscvn.com/. GIỮ ĐỒNG BỘ với pages/api/proxy/hls.js (xem HUONG_DAN_THEM_VUASANCO.md).
+  vuasanco: [`${String(process.env.VUASANCO_DOMAIN || process.env.VUASANCO_BASE_URL || 'https://vscvn.com').replace(/\/+$/, '')}/`, null],
   saoke: [
     // Referer/Origin thật của player (bắt từ DevTools 24/09/2026) — đặt LÊN ĐẦU.
     `${String(process.env.SAOKE_PLAYER_DOMAIN || 'https://sk.mediastation.live').replace(/\/+$/, '')}/`,
@@ -527,7 +530,7 @@ export function buildM3uPlaylist(entries = [], options = {}) {
       // FIX (29-30/09/2026): CDN của Phá Làng (pull.digitalcdn.net) và Giờ Vàng
       // (vcdn.cloud) cần thêm Origin như trình duyệt thật — chỉ gắn cho 2 nguồn
       // này để không ảnh hưởng các nguồn đang chạy tốt.
-      if (entry.iptvReferer && (isMatchoraUrl(url) || ['phalang', 'giovang', 'gavang', 'xoigac', 'nembientv'].includes(getSourceKey(match)))) {
+      if (entry.iptvReferer && (isMatchoraUrl(url) || ['phalang', 'giovang', 'gavang', 'xoigac', 'nembientv', 'vuasanco'].includes(getSourceKey(match)))) {
         try { headerParts.push(`Origin=${new URL(entry.iptvReferer).origin}`); } catch { /* referer không hợp lệ -> bỏ Origin */ }
       }
       outUrl = `${url}|${headerParts.join('&')}`;
