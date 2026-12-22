@@ -191,6 +191,10 @@ const REFERER_CANDIDATES_BY_SOURCE = {
   // VuaSanCo (21/12/2026 — bắt DevTools): CDN station1-global.ebaclofen.org / broadcaster-station.ebaclofen.org / wncdnhls-global.losartang.org
   // nhận Origin + Referer https://vscvn.com/. GIỮ ĐỒNG BỘ với pages/api/proxy/hls.js (xem HUONG_DAN_THEM_VUASANCO.md).
   vuasanco: [`${String(process.env.VUASANCO_DOMAIN || process.env.VUASANCO_BASE_URL || 'https://vscvn.com').replace(/\/+$/, '')}/`, null],
+  // Thỏ Vàng (22/12/2026 — bắt DevTools + gọi thử): CDN tc-playback.thogoth.pro CHẶN theo Referer —
+  // thiếu Referer hoặc Referer = domain site (sv1.thexxyz.uk) -> 403; Referer = trang player nhúng
+  // https://live.thogoth.pro/ -> 200. Service đã tự gắn referer này vào từng stream; đây là dự phòng.
+  thovang: [`${String(process.env.THOVANG_PLAYER_DOMAIN || 'https://live.thogoth.pro').replace(/\/+$/, '')}/`, null],
   saoke: [
     // Referer/Origin thật của player (bắt từ DevTools 24/09/2026) — đặt LÊN ĐẦU.
     `${String(process.env.SAOKE_PLAYER_DOMAIN || 'https://sk.mediastation.live').replace(/\/+$/, '')}/`,
@@ -228,6 +232,11 @@ function getKnownHostReferer(url) {
     host = new URL(url).hostname;
   } catch {
     return null;
+  }
+  // Thỏ Vàng: CDN phát (tc-playback.thogoth.pro) chỉ nhận Referer của trang player nhúng live.thogoth.pro.
+  if (/(^|\.)thogoth\.pro$/i.test(host)) {
+    const raw = String(process.env.THOVANG_PLAYER_DOMAIN || 'https://live.thogoth.pro').trim().replace(/\/+$/, '');
+    return `${raw}/`;
   }
   if (/(^|\.)newpee\.workers\.dev$/i.test(host) || /(^|\.)matchora\.[a-z]+$/i.test(host)) {
     const raw = String(process.env.MATCHORA_REFERER || 'https://matchora.pro').trim().replace(/\/+$/, '');
@@ -530,7 +539,7 @@ export function buildM3uPlaylist(entries = [], options = {}) {
       // FIX (29-30/09/2026): CDN của Phá Làng (pull.digitalcdn.net) và Giờ Vàng
       // (vcdn.cloud) cần thêm Origin như trình duyệt thật — chỉ gắn cho 2 nguồn
       // này để không ảnh hưởng các nguồn đang chạy tốt.
-      if (entry.iptvReferer && (isMatchoraUrl(url) || ['phalang', 'giovang', 'gavang', 'xoigac', 'nembientv', 'vuasanco'].includes(getSourceKey(match)))) {
+      if (entry.iptvReferer && (isMatchoraUrl(url) || ['phalang', 'giovang', 'gavang', 'xoigac', 'nembientv', 'vuasanco', 'thovang'].includes(getSourceKey(match)))) {
         try { headerParts.push(`Origin=${new URL(entry.iptvReferer).origin}`); } catch { /* referer không hợp lệ -> bỏ Origin */ }
       }
       outUrl = `${url}|${headerParts.join('&')}`;

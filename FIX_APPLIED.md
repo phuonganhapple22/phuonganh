@@ -1,3 +1,56 @@
+# THEM NGUON THO VANG (sv1.thexxyz.uk) - 22/12/2026
+
+Yeu cau: them nguon moi "tho vang" (file bat mang: tho vang.txt — site https://sv1.thexxyz.uk, player https://live.thogoth.pro,
+CDN https://tc-playback.thogoth.pro) vao du an nhu 1 nguon rieng, key `thovang`, day du chuc nang nhu cac nguon co san
+(quet LIVE + SAP DA, vao playlist tong hop + playlist rieng nguon + ban -app, co Referer/Origin cho IPTV).
+
+## Du lieu da doi chieu (goi THAT API trong sandbox)
+- Dang nhap khach (trang tu goi khi mo, KHONG can tai khoan):
+  `POST /bapi/v1/user/login-guest` body `{ time, keyCert, device:"web" }` -> `{ token (uuid), nickName, expiredTime }`.
+  Token nay dung lam `Authorization: Bearer <token>` cho MOI request (dung nhu DevTools).
+  `keyCert = md5("gUKxyZ43dZ3t9jmJFM" + time)`, `time` = `YYYY-MM-DDTHH:mm:ss` gio VN (lay tu bundle _app).
+  (Da thu goi them /api/Authenticate/token-generate lay JWT roi dung JWT: luc dau chay, vai phut sau API tra
+  "System error" cho watching-live-by-id -> bo, dung token khach nhu trang.)
+- Danh sach tran: `POST /bapi/v1/player/sport-list` body `{ userName, keyword:"", pageSize:50, page, fromDate:null,
+  toDate:null, status:[], includeIdol:true, isHighlight:null }` -> `{ dataList, paging:{totalPages} }`.
+  Moi tran: id, beginTime (gio VN, khong kem mui gio), status (1 = live, 0 = sap da), mhn/man, league,
+  mhnLogoUrl/manLogoUrl/leagueLogoUrl, sportType (id mon), title, idols[]: { id (so, cung la id tren URL /live/...-<id>),
+  title, fullName (ten BLV), image }.
+- Link phat 1 BLV: `POST /bapi/v1/player/watching-live-by-id` body `{ userName, uuid: String(idol.id), time, keyCert, device }`
+  -> `data.liveUrl` = https://tc-playback.thogoth.pro/live/<guid>.m3u8, `data.webRtcUrl`, `data.status` (3 = dang phat;
+  0 = tran sap da, liveUrl "mo truoc" nhung chua phat -> curl timeout).
+- CDN `tc-playback.thogoth.pro` CHAN THEO REFERER (thu that): khong Referer hoac Referer = sv1.thexxyz.uk -> 403;
+  Referer `https://live.thogoth.pro/` -> 200 + .m3u8 chuan. Moi stream gan referer = THOVANG_PLAYER_URL + "/".
+- Mon: 1 Bong da, 2 Quan vot, 11 Bong chuyen, 13 Bong ro, 15 Cau long; id khac (WWE/Boxing...) -> sport "other".
+
+## Da them / sua (co ban sao trong folder `changed-files/`)
+- MOI `src/services/thovang.service.js`: login khach -> sport-list (phan trang) -> normalize tran (matchId `thv_<id tran>`,
+  detailUrl /live/<slug>-<idol.id>, thoi gian +07:00, logo, mon); tran LIVE goi watching-live-by-id cho tung idol de gan
+  commentators/stream (chi nhan data.status > 0); cache 20s + dung lai du lieu tot 15 phut khi loi; getStreamLinks(matchId)
+  tra link that luc bam xem (tran sap da -> []).
+- `src/services/playlistBuilder.service.js`: import + quet live/upcoming `thovang`, nhanh resolveStreams, timeout 15s.
+- `src/utils/playerGet.js`: nhan `Thỏ Vàng TV` / `Thỏ Vàng`, SOURCE_GROUP_ORDER, cong tac bat/tat, streamsFromMatchCard.
+- `src/utils/m3uPlaylist.js`: REFERER_CANDIDATES_BY_SOURCE.thovang (player live.thogoth.pro) + getKnownHostReferer cho host
+  thogoth.pro + Origin cho dinh dang -app.
+- `scripts/source-domains.mjs`, `data/source-domains.txt`, `env.example`: khai bao `thovang` (site sv1.thexxyz.uk) +
+  `thovang-player` (live.thogoth.pro) + cac bien THOVANG_*.
+- `public/playlists/source-thovang.m3u`, `source-thovang-app.m3u`: file giu cho (workflow tu ghi de).
+
+## Da chay thu (sandbox goi duoc mang toi nguon nay)
+- service: 1 tran live co link .m3u8 that, 21 tran sap da; getStreamLinks(live) -> 1 link; getStreamLinks(sap da) -> [].
+- buildAggregatedMatches(): tong 183 tran, loc `thovang` ra 9 tran trong cua so 24h (1 live co stream, referer dung).
+- buildM3uPlaylist(): tran live ra dung group-title "Thỏ Vàng" + #EXTVLCOPT http-referrer https://live.thogoth.pro/;
+  ban -app ra `...m3u8|User-Agent=...&Referer=https://live.thogoth.pro/&Origin=https://live.thogoth.pro`.
+
+## CHUA lam duoc / can ban kiem tra
+- Zip khong co thu muc `pages/` (khong thay `pages/api/proxy/hls.js`, `pages/index.jsx`) — neu project that co, them `thovang`
+  vao REFERER_CANDIDATES_BY_SOURCE trong proxy (cung gia tri `https://live.thogoth.pro/`) va mau/icon nhom "Thỏ Vàng" o index.jsx.
+- Chua chay `generate-playlists:standalone` tron chu de ghi de public/playlists (chi test qua bundle rieng) — workflow tren
+  GitHub se tu ghi.
+- `sport-list` khong tra ti so -> score de 0-0 (giong cac nguon khac khong co du lieu ti so).
+
+---
+
 # THEM NGUON VUA SAN CO / VSC (vscvn.com) - 21/12/2026
 
 Yeu cau: them nguon moi (request curl HEAD toi station1-global.ebaclofen.org/hls/maya-....m3u8, Origin/Referer https://vscvn.com/) vao du an nhu 1 nguon rieng, key `vuasanco`.

@@ -55,6 +55,10 @@ export const SOURCES = [
   // VuaSanCo (vscvn.com — THÊM 21/12/2026): WordPress + plugin gwd-livestream, API cùng origin (/api/livestream/matches/).
   // Có Chromium headless dự phòng trong vuasanco.service.js nên KHÔNG đặt plainHttp (403 khi gọi thẳng chưa chắc là hỏng).
   { key: 'vuasanco', brand: 'vscvn', label: 'Vua Sân Cỏ', role: 'site', envVar: 'VUASANCO_DOMAIN', defaultUrl: 'https://vscvn.com', keywords: ['vuasanco', 'vua sân cỏ', 'vua san co', 'vsc'], candidates: ['https://vscvn.com'], autoFix: true },
+  // Thỏ Vàng (sv1.thexxyz.uk — THÊM 22/12/2026): site Next.js + API cùng origin (login-guest -> token -> sport-list).
+  // Gọi thẳng HTTP thường được (không có trình duyệt dự phòng) — đổi domain bằng THOVANG_DOMAIN hoặc thovang=... trong SOURCE_DOMAINS.
+  { key: 'thovang', brand: 'thexxyz', label: 'Thỏ Vàng', role: 'site', envVar: 'THOVANG_DOMAIN', defaultUrl: 'https://sv1.thexxyz.uk', keywords: ['thovang', 'thỏ vàng', 'tho vang', 'thexxyz'], candidates: ['https://sv1.thexxyz.uk'], autoFix: true },
+  { key: 'thovang-player', label: 'Thỏ Vàng (player/Referer)', role: 'player', envVar: 'THOVANG_PLAYER_DOMAIN', defaultUrl: 'https://live.thogoth.pro', autoFix: false },
   { key: 'phalang', brand: 'phalang', label: 'Phá Làng', role: 'site', envVar: 'PHALANG_DOMAIN', defaultUrl: 'https://phalang.live', keywords: ['phalang', 'phá làng', 'pha lang'], autoFix: true },
   // Chuối Chiên: code TỰ DÒ liveNN.chuoichientv.me; biến *_WATCH_DOMAIN sẽ ÉP cố định 1 domain
   // nên script KHÔNG tự ghi biến này (chỉ báo cáo).

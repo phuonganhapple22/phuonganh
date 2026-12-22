@@ -18,6 +18,7 @@ import xoicheService from '@/src/services/xoiche.service';
 import khandaitvService from '@/src/services/khandaitv.service';
 import nembientvService from '@/src/services/nembientv.service';
 import vuasancoService from '@/src/services/vuasanco.service'; // THÊM 21/12/2026: nguồn VuaSanCo (vscvn.com)
+import thovangService from '@/src/services/thovang.service'; // THÊM 22/12/2026: nguồn Thỏ Vàng (sv1.thexxyz.uk)
 import { shouldDropMatch } from '@/src/utils/leagueFilter';
 import {
   isWithinNextHours,
@@ -77,7 +78,7 @@ const STREAM_RESOLVE_TIMEOUT_MS_BROWSER = 18000;
 // -> 4,5s không đủ (quá hạn là mất link, rơi về nhánh "chưa có link").
 // FIX (21/10/2026): xoilac trước đây rơi vào mốc mặc định 4,5s — nhánh dự phòng getStreamLinks() phải tải lại
 // trang chủ + trang trận + trang nhúng nên thường vượt 4,5s -> mất link ở chu kỳ đó. Cho 20s (≥ timeout trang nhúng).
-const STREAM_RESOLVE_TIMEOUT_MS_BY_SOURCE = { gavang: 25000, xoigac: 15000, xoiche: 10000, xoilac: 20000, giovang: 45000, khandaitv: 18000, nembientv: 18000, vuasanco: 15000 }; // giovang 45s (15/11/2026): bóng đá mở thêm trình duyệt bắt link thật
+const STREAM_RESOLVE_TIMEOUT_MS_BY_SOURCE = { gavang: 25000, xoigac: 15000, xoiche: 10000, xoilac: 20000, giovang: 45000, khandaitv: 18000, nembientv: 18000, vuasanco: 15000, thovang: 15000 }; // giovang 45s (15/11/2026): bóng đá mở thêm trình duyệt bắt link thật
 const BROWSER_BASED_SOURCES = new Set(['giovang']);
 const STREAM_RESOLVE_CONCURRENCY = 12;
 // Riêng nguồn cần trình duyệt: giảm số tab mở song song — 12 tab Chrome
@@ -214,7 +215,7 @@ async function resolveWithinDeadline(match) {
 
 /** Mirror fetchLiveLists() from pages/index.jsx but calling services in-process. */
 async function fetchLiveLists() {
-  const [giovangLive, chuoichientvLive, phalangLive, gavangLive, saokeLive, gavang33Live, bonglauLive, xoilacLive, xoigacLive, xoicheLive, khandaitvLive, nembientvLive, vuasancoLive] = await Promise.all([
+  const [giovangLive, chuoichientvLive, phalangLive, gavangLive, saokeLive, gavang33Live, bonglauLive, xoilacLive, xoigacLive, xoicheLive, khandaitvLive, nembientvLive, vuasancoLive, thovangLive] = await Promise.all([
     safe(giovangService.getAllMatchesByTab('live'), 'giovang:live'),
     safe(chuoichientvService.getAllMatchesByTab('live'), 'chuoichientv:live'),
     safe(phalangService.getAllMatchesByTab('live'), 'phalang:live'),
@@ -227,7 +228,8 @@ async function fetchLiveLists() {
     safe(xoicheService.getAllMatchesByTab('live'), 'xoiche:live'),
     safe(khandaitvService.getAllMatchesByTab('live'), 'khandaitv:live'),
     safe(nembientvService.getAllMatchesByTab('live'), 'nembientv:live'),
-    safe(vuasancoService.getAllMatchesByTab('live'), 'vuasanco:live')
+    safe(vuasancoService.getAllMatchesByTab('live'), 'vuasanco:live'),
+    safe(thovangService.getAllMatchesByTab('live'), 'thovang:live')
   ]);
 
   const normalize = (res) => (Array.isArray(res) ? res : (res?.matches || res?.data || []));
@@ -261,6 +263,7 @@ async function fetchLiveLists() {
   pushListNoFilter(khandaitvLive, 'khandaitv');
   pushListNoFilter(nembientvLive, 'nembientv');
   pushListNoFilter(vuasancoLive, 'vuasanco');
+  pushListNoFilter(thovangLive, 'thovang');
 
   return tagged;
 }
@@ -273,7 +276,7 @@ async function fetchLiveLists() {
  * moment the player actually opens the channel.
  */
 async function fetchUpcomingLists() {
-  const [giovangUpcoming, chuoichientvUpcoming, phalangUpcoming, gavangUpcoming, saokeUpcoming, gavang33Upcoming, bonglauUpcoming, xoilacUpcoming, xoigacUpcoming, xoicheUpcoming, khandaitvUpcoming, nembientvUpcoming, vuasancoUpcoming] = await Promise.all([
+  const [giovangUpcoming, chuoichientvUpcoming, phalangUpcoming, gavangUpcoming, saokeUpcoming, gavang33Upcoming, bonglauUpcoming, xoilacUpcoming, xoigacUpcoming, xoicheUpcoming, khandaitvUpcoming, nembientvUpcoming, vuasancoUpcoming, thovangUpcoming] = await Promise.all([
     safe(giovangService.getAllMatchesByTab('upcoming'), 'giovang:upcoming'),
     safe(chuoichientvService.getAllMatchesByTab('upcoming'), 'chuoichientv:upcoming'),
     safe(phalangService.getAllMatchesByTab('upcoming'), 'phalang:upcoming'),
@@ -286,7 +289,8 @@ async function fetchUpcomingLists() {
     safe(xoicheService.getAllMatchesByTab('upcoming'), 'xoiche:upcoming'),
     safe(khandaitvService.getAllMatchesByTab('upcoming'), 'khandaitv:upcoming'),
     safe(nembientvService.getAllMatchesByTab('upcoming'), 'nembientv:upcoming'),
-    safe(vuasancoService.getAllMatchesByTab('upcoming'), 'vuasanco:upcoming')
+    safe(vuasancoService.getAllMatchesByTab('upcoming'), 'vuasanco:upcoming'),
+    safe(thovangService.getAllMatchesByTab('upcoming'), 'thovang:upcoming')
   ]);
 
   const normalize = (res) => (Array.isArray(res) ? res : (res?.matches || res?.data || []));
@@ -350,6 +354,7 @@ async function fetchUpcomingLists() {
   pushListNoFilter(khandaitvUpcoming, 'khandaitv');
   pushListNoFilter(nembientvUpcoming, 'nembientv');
   pushListNoFilter(vuasancoUpcoming, 'vuasanco');
+  pushListNoFilter(thovangUpcoming, 'thovang');
 
   return tagged;
 }
@@ -419,6 +424,9 @@ async function resolveStreams(match) {
       } else if (source === 'vuasanco') {
         if (!matchId) return [];
         raw = await vuasancoService.getStreamLinks(matchId);
+      } else if (source === 'thovang') {
+        if (!matchId) return [];
+        raw = await thovangService.getStreamLinks(matchId);
       } else if (source === 'giovang') {
         if (!liveUrl && !matchId) return [];
         const detail = await giovangService.getMatchDetail(liveUrl || matchId);
