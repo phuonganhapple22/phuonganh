@@ -1,11 +1,11 @@
-# Domain các nguồn hiện tại — workflow "Check Domains" tự cập nhật lúc 2026-12-23T02:04:10.570Z
+# Domain các nguồn hiện tại — workflow "Check Domains" tự cập nhật lúc 2026-12-23T04:55:39.724Z
 # Dán nguyên nội dung này vào biến GitHub SOURCE_DOMAINS để khôi phục/khai báo lại. Lịch sử: data/source-domains.json
 giovang=https://giovang.cash
 gavang=https://gavangz.store
 gavang33=https://gavang33.me
 saoke=https://vip7.saoketv40.xyz
 bonglau=https://lau06.bonglautv1.org
-xoilac=https://xoilactv-tructiepbongda.io
+xoilac=https://xoilactv-tructiepbongda.net
 xoigac=https://xoigac.top
 xoiche=https://xoiche.live
 khandaitv=https://khandaia.one
