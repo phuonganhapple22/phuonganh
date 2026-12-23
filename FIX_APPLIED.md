@@ -36,6 +36,21 @@ như đã cài hôm 22/12, nhưng người dùng vẫn KHÔNG xem được.
 - Nếu log cho thấy chỉ TOÀN "vẫn giữ link (có thể do CDN chặn IP máy chủ CI...)" (không có dòng "BỎ link") thì
   vẫn chưa kết luận được gì mới — gửi lại đúng các dòng log `[thovang]` đó để chẩn đoán tiếp.
 
+### Cập nhật 23/12/2026 (lần 2) — log thật từ GitHub Actions: cả 3 trận đều "lỗi mạng (CI): fetch failed"
+- Kết quả thật (3 idol PigMan/Tino/Xavi): KHÔNG phải HTTP 403/404 — mà "fetch failed" (Node/undici bọc chung
+  mọi lỗi tầng thấp: DNS không phân giải được, bị từ chối kết nối TCP, lỗi bắt tay TLS...) nên CHƯA kết luận
+  được gì chắc chắn (đúng theo thiết kế: không bỏ link khi chỉ là lỗi mạng mơ hồ).
+- Đã sửa thêm `probeM3u8Playable()`: ghi thêm `e.cause` (vd `ECONNREFUSED`, `ENOTFOUND`, mã lỗi TLS...) vào dòng
+  log — lượt chạy KẾ TIẾP sẽ cho biết chính xác hơn là DNS/kết nối/TLS bị chặn (nghiêng về CDN chặn cả dải IP
+  trung tâm dữ liệu — rất phổ biến với hạ tầng Trung Quốc như Tencent Cloud) hay lỗi khác.
+- **Vì máy chủ GitHub Actions dùng IP trung tâm dữ liệu (rất dễ bị CDN kiểu Tencent Cloud chặn thẳng ở tầng
+  mạng, không trả HTTP lỗi) nên việc kiểm tra TỪ ĐÂY sẽ khó cho ra kết quả hoàn toàn chắc chắn.** Cách chắc
+  chắn nhất là người dùng tự thử link `.m3u8` TỪ MẠNG NHÀ/4G CỦA MÌNH (không phải mạng trung tâm dữ liệu):
+  mở VLC > Media > Open Network Stream > dán URL, bấm "Show more options" để thêm 2 dòng
+  `http-referrer=https://live.thogoth.pro/` và `http-user-agent=<UA bất kỳ của Chrome>` — nếu VLC phát được
+  thật (có hình/tiếng) thì HLS CÓ hoạt động, lỗi nằm ở chỗ khác (vd app IPTV cụ thể không gửi đúng header);
+  nếu VLC báo lỗi/không phát gì thì gần như chắc chắn nguồn chỉ phát WebRTC, không cứu được bằng code.
+
 ---
 
 # THEM NGUON THO VANG (sv1.thexxyz.uk) - 22/12/2026

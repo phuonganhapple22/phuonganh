@@ -355,7 +355,16 @@ async function probeM3u8Playable(url) {
       };
     } catch (e) {
       // Lỗi mạng/timeout/abort -> KHÔNG kết luận link chết (có thể do CDN chặn IP máy chủ CI).
-      return { ok: false, drop: false, reason: e?.name === 'AbortError' ? 'timeout (CI)' : `lỗi mạng (CI): ${e?.message || e}` };
+      // FIX (23/12/2026 — log "fetch failed" không rõ nguyên nhân thật): Node (undici) hay bọc lỗi
+      // mạng thật (DNS không phân giải được, bị từ chối kết nối, lỗi TLS...) vào 1 thông báo chung
+      // chung "fetch failed" ở e.message, nguyên nhân CHI TIẾT nằm ở e.cause (vd ECONNREFUSED,
+      // ENOTFOUND, UND_ERR_CONNECT_TIMEOUT, chứng chỉ TLS lỗi...). Ghi thêm e.cause để lần sau biết
+      // CHÍNH XÁC là DNS/kết nối/TLS bị chặn (dấu hiệu chặn ở tầng mạng/IP, khác hẳn HTTP 403/404).
+      const causeCode = e?.cause?.code || e?.cause?.errno || e?.cause?.message || '';
+      const detail = e?.name === 'AbortError'
+        ? 'timeout (CI)'
+        : `lỗi mạng (CI): ${e?.message || e}${causeCode ? ` | nguyên nhân: ${causeCode}` : ' | (không rõ nguyên nhân cụ thể, xem e.cause)'}`;
+      return { ok: false, drop: false, reason: detail };
     } finally {
       clearTimeout(timer);
     }
