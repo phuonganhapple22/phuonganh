@@ -1,3 +1,43 @@
+# FIX THỎ VÀNG KHÔNG XEM ĐƯỢC (link .m3u8 nghi chỉ phát WebRTC) — 23/12/2026
+
+Lỗi: trận Thỏ Vàng (vd Sivasspor vs Samsunspor) vào đúng playlist, đúng `#EXTVLCOPT:http-referrer=https://live.thogoth.pro/`
+như đã cài hôm 22/12, nhưng người dùng vẫn KHÔNG xem được.
+
+## Manh mối mới (người dùng gửi file bắt mạng của CHÍNH trang player thật)
+- Trang `https://live.thogoth.pro/video.html?id=webrtc://tc-playback.thogoth.pro/live/<guid>` phát bằng **WebRTC**
+  (player "TXLivePlayer" của Tencent Cloud) — tự báo cáo chất lượng phát (fps, bitrate, rtt...) về
+  `datacenter.live.qcloud.com` mỗi 5 giây. Trong TOÀN BỘ phiên xem bắt được, KHÔNG có bất kỳ request nào gọi tới
+  link `.m3u8` cả — trang không hề dùng HLS.
+- Link `.m3u8` mà `thovang.service.js` đang phát ra (`resolvePlayUrl()`) chỉ là SUY ĐOÁN theo quy ước đặt tên
+  thường gặp của Tencent Cloud CSS (1 luồng có thể phát qua nhiều giao thức `webrtc://`, `.m3u8`, `.flv` trên
+  CÙNG 1 domain) — suy đoán này có thể ĐÚNG hoặc KHÔNG tùy luồng đó có bật sẵn giao thức HLS hay không (nhiều
+  trang chỉ bật WebRTC để giảm độ trễ, không bật HLS).
+- Quan trọng: VLC/TiviMate/GSE/hầu hết app IPTV **KHÔNG hỗ trợ `webrtc://`** — không có Referer/User-Agent nào
+  sửa được việc này nếu HLS thật sự không tồn tại cho luồng đó; đây là khác biệt giao thức, không phải lỗi header.
+
+## Đã sửa — `src/services/thovang.service.js` (có bản sao trong `changed-files/`)
+- Thêm `probeM3u8Playable()`: trước khi đưa 1 link `.m3u8` vào playlist, GỌI THẬT link đó (đúng Referer/User-Agent
+  sẽ ghi ra `.m3u`) và kiểm tra phản hồi có đúng là 1 playlist HLS thật (`#EXTM3U` + có dòng segment) hay không.
+  - Phản hồi 200 nhưng KHÔNG phải `#EXTM3U`, hoặc 404/410 -> kết luận khá chắc HLS không tồn tại cho luồng này
+    (nhiều khả năng do chỉ bật WebRTC) -> **BỎ link đó** (không đưa trận vào playlist bằng link chắc chắn hỏng).
+  - Lỗi mạng/timeout/403 khác -> KHÔNG bỏ link (có thể do CDN chặn IP máy chủ chạy GitHub Actions chứ không
+    chặn người xem thật — giữ đúng triết lý chung của dự án, xem `resolveIptvReferer()` trong `m3uPlaylist.js`).
+  - Mọi kết quả đều `console.warn`/`console.log` có tiền tố `[thovang]` — bảng tổng kết theo nguồn trong
+    `scripts/generate-playlists-standalone.mjs` sẽ tự bắt được các dòng cảnh báo này ở lượt chạy kế tiếp.
+  - KHÔNG ghi gì vào file `.m3u`/tên kênh — chỉ ghi log, đúng quy ước `HUONG_DAN_DEPLOY.md`.
+
+## CHƯA làm được / cần bạn kiểm tra thêm
+- Sandbox KHÔNG truy cập được `sv1.thexxyz.uk`/`tc-playback.thogoth.pro` (mạng bị chặn ở môi trường này) nên
+  CHƯA tự chạy thử được bước probe mới — cần chờ GitHub Actions chạy thật (~2 phút/chu kỳ) rồi xem log
+  `[thovang] m3u8 idol=...` để biết kết luận chính xác: nếu toàn bộ trận đều bị "BỎ link" (log có chữ
+  "BỎ link này") thì xác nhận đúng là nguồn này hiện KHÔNG có bản HLS, playlist sẽ không còn trận Thỏ Vàng nào
+  cho tới khi site bật HLS trở lại (không có cách nào khác sửa bằng code, vì VLC/app IPTV không phát được
+  WebRTC) — lúc đó nên cân nhắc tắt hẳn nguồn Thỏ Vàng khỏi playlist cho tới khi xác nhận site có HLS.
+- Nếu log cho thấy chỉ TOÀN "vẫn giữ link (có thể do CDN chặn IP máy chủ CI...)" (không có dòng "BỎ link") thì
+  vẫn chưa kết luận được gì mới — gửi lại đúng các dòng log `[thovang]` đó để chẩn đoán tiếp.
+
+---
+
 # THEM NGUON THO VANG (sv1.thexxyz.uk) - 22/12/2026
 
 Yeu cau: them nguon moi "tho vang" (file bat mang: tho vang.txt — site https://sv1.thexxyz.uk, player https://live.thogoth.pro,

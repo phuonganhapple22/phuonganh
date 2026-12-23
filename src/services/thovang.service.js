@@ -292,6 +292,78 @@ function mapIdolStream(idol, data) {
   };
 }
 
+// ---- Kiểm tra link .m3u8 THẬT CÓ PHÁT ĐƯỢC HAY KHÔNG (thêm 23/12/2026) --------
+// Lý do thêm: người dùng gửi file bắt mạng (DevTools) của CHÍNH trang player thật
+// (live.thogoth.pro/video.html?id=webrtc://...) — trang đó phát bằng WEBRTC (player
+// "TXLivePlayer" của Tencent Cloud, tự báo cáo chất lượng phát về
+// datacenter.live.qcloud.com), KHÔNG hề gọi tới link .m3u8 nào trong suốt phiên xem.
+// Link .m3u8 mà resolvePlayUrl() ở trên tạo ra chỉ là SUY ĐOÁN theo quy ước đặt tên
+// thường gặp của Tencent Cloud CSS (cùng 1 luồng có thể phát qua nhiều giao thức:
+// webrtc://, .m3u8, .flv trên CÙNG 1 domain) — suy đoán này ĐÃ từng xác nhận đúng 1
+// lần lúc code mới viết (xem FIX_APPLIED.md 22/12/2026: "Referer .../ -> 200 + playlist
+// .m3u8 chuẩn"), nhưng:
+//   - VLC/TiviMate/GSE/hầu hết app IPTV KHÔNG đọc được "webrtc://" (không hỗ trợ giao
+//     thức này) — nên BẮT BUỘC phải có bản .m3u8/.flv thật mới xem được qua playlist
+//     tĩnh; không có cách nào "chuyển" webrtc sang phát được trong các app đó chỉ bằng
+//     cách đổi header.
+//   - KHÔNG CHẮC CDN có luôn bật sẵn giao thức HLS cho MỌI trận/MỌI BLV — có thể server
+//     chỉ bật WebRTC cho một số luồng để giảm độ trễ; nếu vậy .m3u8 sẽ LUÔN lỗi dù
+//     Referer/User-Agent đúng, và không Referer/UA nào sửa được việc này.
+// Hàm dưới đây GỌI THẬT link .m3u8 (đúng Referer/User-Agent sẽ ghi vào playlist) mỗi
+// khi lấy được 1 link MỚI, để biết chắc link có thật sự là 1 playlist HLS hay không,
+// và GHI LOG rõ ràng (có tiền tố "thovang" + từ khoá lỗi để bảng tổng kết nguồn trong
+// generate-playlists-standalone.mjs bắt được) thay vì chỉ đoán.
+// KHÔNG bỏ link chỉ vì lỗi mạng/403/timeout (CDN có thể đang chặn IP máy chủ chạy
+// GitHub Actions chứ không chặn người xem thật — xem triết lý chung ở
+// resolveIptvReferer() trong m3uPlaylist.js). CHỈ bỏ khi phản hồi rõ ràng KHÔNG PHẢI
+// một playlist HLS thật (200 nhưng không phải #EXTM3U, hoặc 404/410) — đó là bằng
+// chứng khá chắc giao thức HLS không tồn tại cho đúng luồng này.
+const M3U8_PROBE_TIMEOUT_MS = 5000;
+const m3u8ProbeCache = new Map(); // url -> { at, result }
+const M3U8_PROBE_CACHE_MS = 90 * 1000;
+
+async function probeM3u8Playable(url) {
+  const cached = m3u8ProbeCache.get(url);
+  if (cached && Date.now() - cached.at < M3U8_PROBE_CACHE_MS) return cached.result;
+  const result = await (async () => {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), M3U8_PROBE_TIMEOUT_MS);
+    try {
+      const res = await fetch(url, {
+        headers: { 'User-Agent': THOVANG_UA, Referer: THOVANG_REFERER, Accept: '*/*' },
+        signal: controller.signal
+      });
+      const status = res.status;
+      const text = (await res.text()).slice(0, 400);
+      if (status === 200 && /^#EXTM3U/.test(text.trim())) {
+        const hasSegments = /\.(ts|m3u8)(\?|$)/im.test(text);
+        return {
+          ok: true,
+          drop: false,
+          reason: hasSegments
+            ? 'HLS hợp lệ, có dòng segment'
+            : 'HLS hợp lệ nhưng CHƯA thấy dòng segment nào (playlist rỗng — có thể stream này hiện chỉ phát qua WebRTC, HLS chưa có dữ liệu)'
+        };
+      }
+      // Có phản hồi rõ ràng từ server (không phải lỗi mạng) nhưng KHÔNG phải playlist
+      // HLS thật -> khá chắc là lỗi THẬT (không phải do IP máy chủ CI bị chặn).
+      const looksLikeRealDenial = status === 404 || status === 410 || (status >= 200 && status < 300);
+      return {
+        ok: false,
+        drop: looksLikeRealDenial,
+        reason: `HTTP ${status} | body="${text.replace(/\s+/g, ' ').trim().slice(0, 150)}"`
+      };
+    } catch (e) {
+      // Lỗi mạng/timeout/abort -> KHÔNG kết luận link chết (có thể do CDN chặn IP máy chủ CI).
+      return { ok: false, drop: false, reason: e?.name === 'AbortError' ? 'timeout (CI)' : `lỗi mạng (CI): ${e?.message || e}` };
+    } finally {
+      clearTimeout(timer);
+    }
+  })();
+  m3u8ProbeCache.set(url, { at: Date.now(), result });
+  return result;
+}
+
 async function fetchIdolStream(idol) {
   const id = String(idol?.id || '');
   if (!id) return null;
@@ -304,7 +376,19 @@ async function fetchIdolStream(idol) {
     // data.status = 0 và URL đó chưa phát (curl timeout/không có playlist) -> chỉ nhận khi
     // data.status > 0 (trận đang live trả status = 3). Không cache -> trận vừa live sẽ lấy link ngay.
     if (!data || !(Number(data.status) > 0) || !resolvePlayUrl(data)) return null;
-    const stream = mapIdolStream(idol, data);
+    let stream = mapIdolStream(idol, data);
+    if (stream && stream.format === 'hls') {
+      const probe = await probeM3u8Playable(stream.playUrl);
+      if (!probe.ok) {
+        console.warn(
+          `[thovang] m3u8 idol=${id} (${idol?.fullName || ''}) KHÔNG xác nhận phát được — ${probe.reason}` +
+            (probe.drop ? ' -> BỎ link này (có vẻ HLS không tồn tại cho luồng này, chỉ phát được WebRTC)' : ' -> vẫn giữ link (có thể do CDN chặn IP máy chủ CI, chưa chắc lỗi thật)')
+        );
+        if (probe.drop) stream = null;
+      } else if (THOVANG_DEBUG) {
+        console.log(`[thovang] m3u8 idol=${id} xác nhận phát được — ${probe.reason}`);
+      }
+    }
     if (stream) streamCache.set(id, { data: stream, at: Date.now() });
     return stream;
   } catch (e) {
