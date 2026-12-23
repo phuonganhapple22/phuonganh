@@ -1,4 +1,4 @@
-# Domain các nguồn hiện tại — workflow "Check Domains" tự cập nhật lúc 2026-12-23T00:16:41.261Z
+# Domain các nguồn hiện tại — workflow "Check Domains" tự cập nhật lúc 2026-12-23T02:04:10.570Z
 # Dán nguyên nội dung này vào biến GitHub SOURCE_DOMAINS để khôi phục/khai báo lại. Lịch sử: data/source-domains.json
 giovang=https://giovang.cash
 gavang=https://gavangz.store
@@ -15,7 +15,6 @@ thovang=https://sv1.thexxyz.uk
 thovang-player=https://live.thogoth.pro
 phalang=https://phalang.com
 # chuoichientv=https://live05.chuoichientv.me
-# TÌM THẤY domain mới (CHƯA áp dụng — bỏ dấu # rồi dán vào biến SOURCE_DOMAINS để dùng): chuoichientv=https://live15.chuoichientv.me
 chuoichientv-player=https://live.chuoichien.tv
 saoke-player=https://sk.mediastation.live
 bonglau-player=https://live.chuoichien.tv
