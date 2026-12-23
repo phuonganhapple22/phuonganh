@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-22T02:41:51.239Z",
+  "updatedAt": "2026-12-23T00:16:41.261Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.cash",
@@ -41,7 +41,7 @@
       "url": "https://xoilactv-tructiepbongda.io",
       "envVar": "XOILAC_DOMAIN",
       "role": "site",
-      "status": "moved",
+      "status": "alive",
       "from": "SOURCE_DOMAINS"
     },
     "xoigac": {
@@ -79,6 +79,20 @@
       "status": "alive",
       "from": "mặc định"
     },
+    "thovang": {
+      "url": "https://sv1.thexxyz.uk",
+      "envVar": "THOVANG_DOMAIN",
+      "role": "site",
+      "status": "alive",
+      "from": "SOURCE_DOMAINS"
+    },
+    "thovang-player": {
+      "url": "https://live.thogoth.pro",
+      "envVar": "THOVANG_PLAYER_DOMAIN",
+      "role": "player",
+      "status": "blocked",
+      "from": "mặc định"
+    },
     "phalang": {
       "url": "https://phalang.com",
       "envVar": "PHALANG_DOMAIN",
@@ -91,7 +105,8 @@
       "envVar": "CHUOICHIENTV_WATCH_DOMAIN",
       "role": "site",
       "status": "moved",
-      "from": "mặc định"
+      "from": "mặc định",
+      "found": "https://live15.chuoichientv.me"
     },
     "chuoichientv-player": {
       "url": "https://live.chuoichien.tv",
@@ -165,27 +180,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-11-01T23:54:00.954Z",
-      "source": "chuoichientv",
-      "from": "https://live05.chuoichientv.me",
-      "to": "https://live05.chuoichientv.me",
-      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
-    },
-    {
-      "at": "2026-11-02T05:29:37.925Z",
-      "source": "saoke",
-      "from": "https://vip4.saoketv40.xyz",
-      "to": "https://vip5.saoketv40.xyz",
-      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn)"
-    },
-    {
-      "at": "2026-11-02T11:03:47.824Z",
-      "source": "gavang",
-      "from": "https://gavang11.com",
-      "to": "https://gavangtv83.com",
-      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn)"
-    },
     {
       "at": "2026-11-02T11:03:47.824Z",
       "source": "xoilac",
@@ -1564,6 +1558,27 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-23T00:16:41.261Z",
+      "source": "thovang",
+      "from": null,
+      "to": "https://sv1.thexxyz.uk",
+      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-23T00:16:41.261Z",
+      "source": "thovang-player",
+      "from": null,
+      "to": "https://live.thogoth.pro",
+      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-23T00:16:41.261Z",
+      "source": "chuoichientv",
+      "from": "https://live05.chuoichientv.me",
+      "to": "https://live05.chuoichientv.me",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn)"
     }
   ]
 }
