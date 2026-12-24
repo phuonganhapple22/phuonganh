@@ -101,6 +101,14 @@ export function countMatchRows(text) {
   return Math.max(timeThenVs.length, vsThenTime.length);
 }
 
+// Kiểm tra cấu trúc trang thật của nguồn (vd Xôi Lạc): `structureOk(lower)` (hàm) hoặc `structure` (mảng
+// chuỗi phải có đủ). Tách ra đây (từ check-domains.mjs) để resolve-redirects.mjs cũng dùng được — xem
+// FIX (24/12/2026) ở trên: cả 2 nơi theo dõi redirect (quét định kỳ VÀ theo redirect lúc chạy playlist)
+// đều cần cùng 1 cách xét domain đích không chứa tên nguồn.
+export const hasStructure = (e) => typeof e?.structureOk === 'function' || Array.isArray(e?.structure);
+export const structureLabelOf = (e) => e.structureLabel || (Array.isArray(e.structure) ? e.structure.join(', ') : '');
+export const structureCheck = (e, lower) => (typeof e.structureOk === 'function' ? !!e.structureOk(lower) : e.structure.every((k) => lower.includes(String(k).toLowerCase())));
+
 export function hasTodayOrTomorrowDate(text) {
   const t = String(text || '');
   if (!t) return false;

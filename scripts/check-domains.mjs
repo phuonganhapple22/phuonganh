@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import dns from 'node:dns/promises';
 import { pathToFileURL } from 'node:url';
 import { SOURCES, parseSourceDomains, updateSourceDomainsText, parsePinnedKeys } from './source-domains.mjs';
-import { UA, PARKED_RE, CF_CHALLENGE_RE, stripSlash, normHost, hostOf, originOf, looksLikeGamblingPage, isUntrustedRedirectHost, hostHasBrand, countMatchRows, hasTodayOrTomorrowDate } from './domain-utils.mjs';
+import { UA, PARKED_RE, CF_CHALLENGE_RE, stripSlash, normHost, hostOf, originOf, looksLikeGamblingPage, isUntrustedRedirectHost, hostHasBrand, countMatchRows, hasTodayOrTomorrowDate, hasStructure, structureLabelOf, structureCheck } from './domain-utils.mjs';
 
 export { hostOf, originOf };
 
@@ -64,10 +64,7 @@ export function extractTitle(html) {
 }
 
 const defaultSleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// Kiểm tra cấu trúc trang thật của nguồn: `structureOk(lowerBody)` (hàm) hoặc `structure` (mảng chuỗi phải có đủ).
-const hasStructure = (e) => typeof e?.structureOk === 'function' || Array.isArray(e?.structure);
-const structureLabelOf = (e) => e.structureLabel || (Array.isArray(e.structure) ? e.structure.join(', ') : '');
-const structureCheck = (e, lower) => (typeof e.structureOk === 'function' ? !!e.structureOk(lower) : e.structure.every((k) => lower.includes(String(k).toLowerCase())));
+// hasStructure/structureLabelOf/structureCheck: nay dùng bản chung trong domain-utils.mjs (xem import ở trên).
 const SOURCE_DOMAINS_VAR = 'SOURCE_DOMAINS';
 
 // --------------------------- tạo ứng viên domain ---------------------------
