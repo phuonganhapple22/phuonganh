@@ -80,3 +80,38 @@ export function isUntrustedRedirectHost(host) {
   if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h) || h.includes(':')) return true; // IP trần
   return UNTRUSTED_REDIRECT_HOSTS.some((d) => h === d || h.endsWith(`.${d}`));
 }
+
+// THÊM (24/12/2026 — domain đích chuyển hướng tới KHÔNG chứa tên nguồn trong tên miền (vd xoilac ->
+// euroclimaplus.org) từng bị loại NGAY dù đó có thể là domain thật: trang chỉ đổi hẳn sang tên miền
+// không liên quan vẫn xảy ra, không chỉ domain giả). Hai hàm dưới đây CÀO NỘI DUNG trang để tìm bằng
+// chứng đó THẬT SỰ có LỊCH THI ĐẤU đang diễn ra (không phải chỉ nhắc tên/từ khoá — trang nhái tĩnh khó
+// giả được lịch cập nhật đúng ngày hiện tại liên tục):
+//   - countMatchRows(): đếm số chỗ có "giờ:phút" đứng gần chữ "vs" (dấu hiệu 1 dòng lịch trận thật,
+//     kiểu "19:30 ... Việt Nam vs Thái Lan" hoặc "Việt Nam vs Thái Lan ... 19:30").
+//   - hasTodayOrTomorrowDate(): trang có nhắc ngày HÔM NAY hoặc NGÀY MAI (giờ Việt Nam, dạng DD/MM,
+//     DD-MM, DD.MM) hay không — lịch thi đấu THẬT luôn có trận hôm nay/ngày mai, trang tĩnh/demo thường
+//     không (hoặc ngày cũ/ngày giả).
+// Dùng làm bằng chứng THAY THẾ khi domain không chứa tên nguồn và nguồn không khai báo `structure`
+// riêng — xem verifyRedirectTarget() trong check-domains.mjs.
+export function countMatchRows(text) {
+  const t = String(text || '');
+  const timeThenVs = t.match(/\d{1,2}:\d{2}\s*[^<>\n]{0,50}?\bvs\b/gi) || [];
+  const vsThenTime = t.match(/\bvs\b\s*[^<>\n]{0,50}?\d{1,2}:\d{2}/gi) || [];
+  // Lấy max thay vì cộng dồn để không đếm trùng 1 dòng theo cả 2 hướng quét (ước lượng đơn giản, đủ dùng để so ngưỡng).
+  return Math.max(timeThenVs.length, vsThenTime.length);
+}
+
+export function hasTodayOrTomorrowDate(text) {
+  const t = String(text || '');
+  if (!t) return false;
+  const two = (n) => String(n).padStart(2, '0');
+  const pairsFor = (d) => {
+    const dd = two(d.getUTCDate());
+    const mm = two(d.getUTCMonth() + 1);
+    return [`${dd}/${mm}`, `${dd}-${mm}`, `${dd}.${mm}`];
+  };
+  const vnNow = new Date(Date.now() + 7 * 3600 * 1000); // giờ Việt Nam (UTC+7)
+  const vnTomorrow = new Date(vnNow.getTime() + 24 * 3600 * 1000);
+  const candidates = [...pairsFor(vnNow), ...pairsFor(vnTomorrow)];
+  return candidates.some((d) => t.includes(d));
+}

@@ -25,7 +25,7 @@ import fs from 'node:fs';
 import dns from 'node:dns/promises';
 import { pathToFileURL } from 'node:url';
 import { SOURCES, parseSourceDomains, updateSourceDomainsText, parsePinnedKeys } from './source-domains.mjs';
-import { UA, PARKED_RE, CF_CHALLENGE_RE, stripSlash, normHost, hostOf, originOf, looksLikeGamblingPage, isUntrustedRedirectHost, hostHasBrand } from './domain-utils.mjs';
+import { UA, PARKED_RE, CF_CHALLENGE_RE, stripSlash, normHost, hostOf, originOf, looksLikeGamblingPage, isUntrustedRedirectHost, hostHasBrand, countMatchRows, hasTodayOrTomorrowDate } from './domain-utils.mjs';
 
 export { hostOf, originOf };
 
@@ -227,7 +227,12 @@ export function createProber({ fetchImpl = globalThis.fetch, lookupImpl = (h) =>
     // trong discover(); KHÔNG ảnh hưởng việc kết luận domain đang chạy sống/chết.
     const lowerBody = r.ok ? String(r.body || '').toLowerCase() : '';
     const structOk = r.ok && hasStructure(entry) ? structureCheck(entry, lowerBody) : undefined;
-    return { ...classify(r, entry, hostOf(url)), status: r.ok ? r.status : null, finalUrl: r.ok ? r.finalUrl : null, title: r.ok ? extractTitle(r.body) : '', structOk };
+    // matchRows/hasRecentDate (THÊM 24/12/2026): bằng chứng NỘI DUNG có lịch thi đấu THẬT (giờ+"vs" + ngày
+    // hôm nay/ngày mai) — dùng khi domain đích không chứa tên nguồn và nguồn không khai báo `structure`
+    // riêng, xem verifyRedirectTarget().
+    const matchRows = r.ok ? countMatchRows(r.body) : 0;
+    const hasRecentDate = r.ok ? hasTodayOrTomorrowDate(r.body) : false;
+    return { ...classify(r, entry, hostOf(url)), status: r.ok ? r.status : null, finalUrl: r.ok ? r.finalUrl : null, title: r.ok ? extractTitle(r.body) : '', structOk, matchRows, hasRecentDate };
   }
 
   async function resolvesDns(host) {
@@ -258,19 +263,37 @@ const splitList = (s) => String(s || '').split(/[,\s]+/).map((x) => x.trim()).fi
 //   3) gọi LẠI domain đích độc lập (TLS hợp lệ vì fetch kiểm chứng chứng chỉ): 2xx, không đỗ tên miền, không trang cá cược,
 //      có từ khoá nguồn + từ khoá thể thao, và nếu nguồn khai báo `structure` (Xôi Lạc) thì phải đủ cấu trúc trang thật;
 //   4) đích không tiếp tục chuyển hướng sang host khác (không phải chuỗi redirect chưa ổn định);
-//   5) bằng chứng MẠNH: tên miền đích chứa tên nguồn, hoặc tiêu đề trang nhắc tên nguồn (không chỉ có chữ trong footer);
+//   5) bằng chứng MẠNH: tên miền đích chứa tên nguồn, HOẶC tiêu đề trang nhắc tên nguồn, HOẶC (xem FIX 24/12/2026 dưới)
+//      nội dung có LỊCH THI ĐẤU THẬT;
 //   6) gọi lại lần 2 sau vài giây (CONFIRM_MOVE_DELAY_MS, mặc định 5000) vẫn đạt y như lần 1 -> loại trang chập chờn.
 // Bị Cloudflare chặn khi gọi lại thì KHÔNG kết luận được -> không tự ghi (chỉ báo cáo để bạn xem).
-export async function verifyRedirectTarget(entry, targetUrl, prober, { sleep = defaultSleep, delayMs = 5000 } = {}) {
+//
+// FIX (24/12/2026 — "xoilac chuyển hướng sang euroclimaplus.org nhưng CHƯA đủ tin cậy vì tên miền đích
+// không chứa tên nguồn"): trước đây domain đích KHÔNG chứa tên nguồn bị LOẠI NGAY, không xét gì thêm —
+// kể cả khi đó là domain thật (nguồn đổi hẳn sang tên miền không liên quan, không chỉ domain giả mới làm
+// vậy). Giờ KHÔNG loại ngay nữa mà CÀO NỘI DUNG trang xem có đủ 1 trong các bằng chứng mạnh:
+//   a) tên miền chứa tên nguồn (như cũ), hoặc
+//   b) nguồn có khai báo `structure` riêng (vd Xôi Lạc) và trang khớp ĐỦ cấu trúc đó — bằng chứng này vốn
+//      đã mạnh (cấu trúc HTML/URL rất đặc thù, bản thân pattern của Xôi Lạc còn đòi hỏi đúng định dạng
+//      ngày giờ trận đấu thật), nên không cần đòi thêm gì, hoặc
+//   c) nguồn KHÔNG khai báo `structure` -> đòi NỘI DUNG có lịch thi đấu thật: đủ MIN_MATCH_ROWS_NO_BRAND
+//      dòng "giờ:phút ... vs ..." trở lên VÀ có nhắc ngày hôm nay/ngày mai (giờ VN) — trang nhái/demo tĩnh
+//      khó giả được 1 lịch luôn khớp đúng ngày hiện tại.
+// Bằng chứng (b)/(c) vẫn phải qua đủ gọi lại lần 2 (delayMs) như trước; không hề làm yếu đi phần kiểm tra
+// cho domain CÓ chứa tên nguồn.
+const MIN_MATCH_ROWS_NO_BRAND = 3;
+export async function verifyRedirectTarget(entry, targetUrl, prober, { sleep = defaultSleep, delayMs = 5000, minMatchRows = MIN_MATCH_ROWS_NO_BRAND } = {}) {
   const origin = originOf(targetUrl);
   const host = normHost(hostOf(origin));
   const fail = (reason) => ({ ok: false, reason });
   if (!origin || !/^https:\/\//i.test(origin)) return fail('địa chỉ đích không phải https');
   if (isUntrustedRedirectHost(host)) return fail(`tên miền đích (${host}) thuộc nhóm không tin cậy (mạng xã hội / rút gọn link / blog miễn phí / nhà bán tên miền / IP trần)`);
   if (!(await prober.resolvesDns(host))) return fail('tên miền đích không phân giải được DNS');
-  // Bắt buộc: trang rác sao chép y nguyên giao diện nguồn nên tiêu đề + cấu trúc trang KHÔNG đủ làm bằng chứng.
-  if (!hostHasBrand(host, entry.brand)) return fail(`tên miền đích (${host}) không chứa tên nguồn "${entry.brand}"`);
-  const brandInHost = !!entry.brand;
+  // brandMissing: nguồn CÓ khai báo tên nguồn (brand) nhưng domain đích KHÔNG chứa — trường hợp cần bằng
+  // chứng nội dung thay thế (b)/(c) ở trên. Nguồn không khai báo brand thì vẫn như cũ (dựa vào titleHit).
+  const brandMissing = !!entry.brand && !hostHasBrand(host, entry.brand);
+  const brandInHost = !!entry.brand && !brandMissing;
+  const contentProofOk = (r) => r.matchRows >= minMatchRows && r.hasRecentDate;
   const evalProbe = (r) => {
     if (r.state === 'moved') return `đích lại chuyển hướng tiếp sang ${r.newOrigin} (chuỗi chuyển hướng chưa ổn định)`;
     if (r.state === 'blocked') return `đích bị Cloudflare/WAF chặn nên không xác minh được nội dung (${r.reason})`;
@@ -278,18 +301,30 @@ export async function verifyRedirectTarget(entry, targetUrl, prober, { sleep = d
     const fin = normHost(hostOf(r.finalUrl));
     if (fin && fin !== host) return `đích chuyển sang ${fin} khi gọi lại`;
     if (hasStructure(entry) && r.structOk === false) return `thiếu cấu trúc trang ${entry.label} thật (${structureLabelOf(entry)}) — nghi trang nhái`;
+    if (brandMissing && !hasStructure(entry) && !contentProofOk(r)) {
+      return `tên miền không chứa tên nguồn "${entry.brand}" và nguồn này không có cấu trúc riêng để đối chiếu — cần nội dung có lịch thi đấu thật (thấy ${r.matchRows}/${minMatchRows} dòng "giờ:phút ... vs", ${r.hasRecentDate ? 'có' : 'KHÔNG thấy'} ngày hôm nay/ngày mai)`;
+    }
     return '';
   };
   const first = await prober.check(entry, origin);
   let bad = evalProbe(first);
   if (bad) return fail(bad);
   const titleHit = (entry.keywords || []).some((k) => String(first.title || '').toLowerCase().includes(String(k).toLowerCase()));
-  if (!brandInHost && !titleHit) return fail('tên miền đích không chứa tên nguồn và tiêu đề trang cũng không nhắc tên nguồn (bằng chứng yếu)');
+  const structStrong = hasStructure(entry) && first.structOk === true;
+  const contentProof = brandMissing && !hasStructure(entry) && contentProofOk(first);
+  if (!brandInHost && !titleHit && !structStrong && !contentProof) {
+    return fail('tên miền đích không chứa tên nguồn, tiêu đề trang cũng không nhắc tên nguồn, và chưa đủ bằng chứng khác (cấu trúc/lịch thi đấu) — bằng chứng yếu');
+  }
   if (delayMs > 0) await sleep(delayMs);
   const second = await prober.check(entry, origin);
   bad = evalProbe(second);
   if (bad) return fail(`lần kiểm tra lại: ${bad}`);
-  const evidence = [brandInHost ? 'tên miền chứa tên nguồn' : null, titleHit ? 'tiêu đề nhắc tên nguồn' : null, hasStructure(entry) ? 'đủ cấu trúc trang thật' : null].filter(Boolean).join(', ');
+  const evidence = [
+    brandInHost ? 'tên miền chứa tên nguồn' : null,
+    titleHit ? 'tiêu đề nhắc tên nguồn' : null,
+    hasStructure(entry) ? 'đủ cấu trúc trang thật' : null,
+    contentProof ? `nội dung có lịch thi đấu thật (${second.matchRows} dòng "giờ:phút ... vs", có ngày hôm nay/ngày mai)` : null
+  ].filter(Boolean).join(', ');
   return { ok: true, url: origin, title: first.title || '', evidence };
 }
 
@@ -468,6 +503,10 @@ export async function run({ env = process.env, prober = createProber(), fetchImp
   // Khoảng chờ giữa 2 lần gọi lại domain đích khi domain cũ chuyển hướng (xem verifyRedirectTarget). Đặt 0 để tắt chờ (dùng khi test).
   const moveDelayRaw = Number(env.CONFIRM_MOVE_DELAY_MS);
   const moveDelayMs = Number.isFinite(moveDelayRaw) && moveDelayRaw >= 0 && String(env.CONFIRM_MOVE_DELAY_MS ?? '').trim() !== '' ? moveDelayRaw : 5000;
+  // Số dòng "giờ:phút ... vs" tối thiểu coi là lịch thi đấu thật khi domain đích không chứa tên nguồn
+  // (xem FIX 24/12/2026 trong verifyRedirectTarget). Mặc định 3, chỉnh bằng MIN_MATCH_ROWS_NO_BRAND.
+  const minMatchRowsRaw = Number(env.MIN_MATCH_ROWS_NO_BRAND);
+  const minMatchRows = Number.isFinite(minMatchRowsRaw) && minMatchRowsRaw > 0 ? minMatchRowsRaw : MIN_MATCH_ROWS_NO_BRAND;
   const concRaw = Number(env.CHECK_CONCURRENCY);
   const concurrency = Number.isFinite(concRaw) && concRaw >= 1 ? Math.floor(concRaw) : 3;
 
@@ -521,7 +560,7 @@ export async function run({ env = process.env, prober = createProber(), fetchImp
       if (res.state === 'moved' && excludeHosts.includes(normHost(hostOf(res.newOrigin)))) {
         found = { url: null, rejectedRedirect: 'domain đích nằm trong exclude_domains (đã bị trang nhúng/API từ chối)', unverified: [] };
       } else if (res.state === 'moved') {
-        const v = await verifyRedirectTarget(entry, res.newOrigin, prober, { delayMs: moveDelayMs });
+        const v = await verifyRedirectTarget(entry, res.newOrigin, prober, { delayMs: moveDelayMs, minMatchRows });
         if (v.ok) {
           found = { url: v.url, via: `chuyển hướng của chính trang (đã xác minh 2 lần: ${v.evidence})`, unverified: [] };
           log(`[${entry.key}] xác minh domain đích ${v.url}: ĐẠT (${v.evidence}${v.title ? ` · tiêu đề: "${v.title.slice(0, 60)}"` : ''})`);
@@ -541,7 +580,7 @@ export async function run({ env = process.env, prober = createProber(), fetchImp
       }
       if (softMode && found.url) {
         // Domain hiện tại chưa chết hẳn -> ứng viên phải qua đủ kiểm tra như khi domain cũ redirect (gọi lại 2 lần, bằng chứng mạnh...).
-        const v = await verifyRedirectTarget(entry, found.url, prober, { delayMs: moveDelayMs });
+        const v = await verifyRedirectTarget(entry, found.url, prober, { delayMs: moveDelayMs, minMatchRows });
         if (v.ok) {
           found = { ...found, url: v.url, via: `${found.via} (đã xác minh 2 lần: ${v.evidence})` };
           log(`[${entry.key}] xác minh domain thay thế ${v.url}: ĐẠT (${v.evidence})`);
