@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { createHttpClient } from '@/src/utils/httpClient';
 import { mapPool } from '@/src/utils/playerGet';
+import { probeUrlViaBrowser } from '@/src/utils/browserFetch';
 
 // THÊM NGUỒN MỚI (22/12/2026 — theo yêu cầu): Thỏ Vàng ("thỏ vàng") — https://sv1.thexxyz.uk
 //
@@ -318,30 +319,42 @@ function mapIdolStream(idol, data) {
 // resolveIptvReferer() trong m3uPlaylist.js). CHỈ bỏ khi phản hồi rõ ràng KHÔNG PHẢI
 // một playlist HLS thật (200 nhưng không phải #EXTM3U, hoặc 404/410) — đó là bằng
 // chứng khá chắc giao thức HLS không tồn tại cho đúng luồng này.
-const M3U8_PROBE_TIMEOUT_MS = 5000;
+const M3U8_PROBE_TIMEOUT_MS = 10000;
 const m3u8ProbeCache = new Map(); // url -> { at, result }
 const M3U8_PROBE_CACHE_MS = 90 * 1000;
 
+// FIX (23/12/2026 — log "KHÔNG xác nhận phát được — lỗi mạng (CI): fetch failed | nguyên nhân:
+// UNABLE_TO_VERIFY_LEAF_SIGNATURE"): bản đầu dò bằng fetch() thẳng của Node (undici) — lỗi này
+// nghĩa là chứng chỉ TLS của CDN tc-playback.thogoth.pro thiếu chứng chỉ trung gian trong
+// handshake; TRÌNH DUYỆT THẬT (Chrome) tự tải bù chứng chỉ trung gian còn thiếu qua AIA
+// (Authority Information Access) nên vẫn xác thực được, còn Node không tự làm việc này nên báo
+// lỗi dù link vẫn phát được bình thường cho người xem thật. Đổi sang dò bằng CHROMIUM dùng chung
+// (probeUrlViaBrowser(), xem src/utils/browserFetch.js) — đúng cách Khán Đài/Giờ Vàng đang dùng
+// Chromium để dò/bắt link — thay vì fetch() của Node, để không còn gặp lỗi xác thực chứng chỉ
+// kiểu này nữa.
 async function probeM3u8Playable(url) {
   const cached = m3u8ProbeCache.get(url);
   if (cached && Date.now() - cached.at < M3U8_PROBE_CACHE_MS) return cached.result;
   const result = await (async () => {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), M3U8_PROBE_TIMEOUT_MS);
     try {
-      const res = await fetch(url, {
-        headers: { 'User-Agent': THOVANG_UA, Referer: THOVANG_REFERER, Accept: '*/*' },
-        signal: controller.signal
+      const res = await probeUrlViaBrowser(url, {
+        referer: THOVANG_REFERER,
+        userAgent: THOVANG_UA,
+        timeoutMs: M3U8_PROBE_TIMEOUT_MS
       });
-      const status = res.status;
-      const text = (await res.text()).slice(0, 400);
+      if (!res) {
+        // Chromium không điều hướng được tới link (DNS/kết nối chết hẳn...) -> không kết luận
+        // được gì (có thể do CDN chặn IP máy chủ CI, chưa chắc lỗi thật) -> vẫn giữ link.
+        return { ok: false, drop: false, reason: 'Chromium không mở được link (không rõ nguyên nhân cụ thể)' };
+      }
+      const { status, text } = res;
       if (status === 200 && /^#EXTM3U/.test(text.trim())) {
         const hasSegments = /\.(ts|m3u8)(\?|$)/im.test(text);
         return {
           ok: true,
           drop: false,
           reason: hasSegments
-            ? 'HLS hợp lệ, có dòng segment'
+            ? 'HLS hợp lệ, có dòng segment (xác nhận qua Chromium)'
             : 'HLS hợp lệ nhưng CHƯA thấy dòng segment nào (playlist rỗng — có thể stream này hiện chỉ phát qua WebRTC, HLS chưa có dữ liệu)'
         };
       }
@@ -351,22 +364,11 @@ async function probeM3u8Playable(url) {
       return {
         ok: false,
         drop: looksLikeRealDenial,
-        reason: `HTTP ${status} | body="${text.replace(/\s+/g, ' ').trim().slice(0, 150)}"`
+        reason: `HTTP ${status} (qua Chromium) | body="${text.replace(/\s+/g, ' ').trim().slice(0, 150)}"`
       };
     } catch (e) {
-      // Lỗi mạng/timeout/abort -> KHÔNG kết luận link chết (có thể do CDN chặn IP máy chủ CI).
-      // FIX (23/12/2026 — log "fetch failed" không rõ nguyên nhân thật): Node (undici) hay bọc lỗi
-      // mạng thật (DNS không phân giải được, bị từ chối kết nối, lỗi TLS...) vào 1 thông báo chung
-      // chung "fetch failed" ở e.message, nguyên nhân CHI TIẾT nằm ở e.cause (vd ECONNREFUSED,
-      // ENOTFOUND, UND_ERR_CONNECT_TIMEOUT, chứng chỉ TLS lỗi...). Ghi thêm e.cause để lần sau biết
-      // CHÍNH XÁC là DNS/kết nối/TLS bị chặn (dấu hiệu chặn ở tầng mạng/IP, khác hẳn HTTP 403/404).
-      const causeCode = e?.cause?.code || e?.cause?.errno || e?.cause?.message || '';
-      const detail = e?.name === 'AbortError'
-        ? 'timeout (CI)'
-        : `lỗi mạng (CI): ${e?.message || e}${causeCode ? ` | nguyên nhân: ${causeCode}` : ' | (không rõ nguyên nhân cụ thể, xem e.cause)'}`;
-      return { ok: false, drop: false, reason: detail };
-    } finally {
-      clearTimeout(timer);
+      // Lỗi mở Chromium/điều hướng -> KHÔNG kết luận link chết (có thể do CDN chặn IP máy chủ CI).
+      return { ok: false, drop: false, reason: `lỗi Chromium (CI): ${e?.message || e}` };
     }
   })();
   m3u8ProbeCache.set(url, { at: Date.now(), result });

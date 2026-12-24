@@ -797,6 +797,49 @@ async function withPageSession(pageUrl, fn, opts = {}) {
   }
 }
 
+/**
+ * THÊM (23/12/2026 — nguồn Thỏ Vàng: dò link .m3u8 bằng fetch() của Node báo lỗi mạng (CI)
+ * "UNABLE_TO_VERIFY_LEAF_SIGNATURE" dù link vẫn phát được trên trình duyệt thật): chứng chỉ TLS
+ * của CDN đôi khi thiếu chứng chỉ trung gian (intermediate) trong handshake — trình duyệt THẬT
+ * (Chrome) tự tải bù chứng chỉ trung gian còn thiếu qua AIA (Authority Information Access), còn
+ * Node (undici) KHÔNG tự làm việc này nên xác thực thất bại dù chứng chỉ hợp lệ. Dùng lại 1
+ * Chromium headless dùng chung (getBrowser()) để ĐIỀU HƯỚNG THẲNG vào link cần dò (giống cách
+ * Khán Đài/Giờ Vàng dùng Chromium cho mọi việc dò link ở trên), nhờ đó dùng đúng TLS stack của
+ * Chrome — không còn lỗi xác thực chứng chỉ kiểu trên, và cũng tránh luôn các khác biệt TLS/IP
+ * khác giữa máy chủ CI và trình duyệt thật.
+ *
+ * @param {string} url link cần dò (thường là .m3u8)
+ * @param {{ referer?: string, userAgent?: string, timeoutMs?: number }} [opts]
+ * @returns {Promise<{status: number, text: string}|null>} null khi Chromium không điều hướng được
+ *   tới link (DNS/kết nối chết hẳn...) — KHÔNG kết luận được link sống hay chết trong trường hợp đó.
+ */
+async function probeUrlViaBrowser(url, opts = {}) {
+  const { referer, userAgent, timeoutMs = 10000 } = opts;
+  const browser = await getBrowser();
+  const page = await browser.newPage();
+  try {
+    if (userAgent) await page.setUserAgent(userAgent);
+    if (referer) await page.setExtraHTTPHeaders({ Referer: referer });
+    let status = 0;
+    page.on('response', (res) => {
+      try {
+        if (res.url() === url) status = res.status();
+      } catch { /* bỏ qua */ }
+    });
+    const resp = await page
+      .goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs, ...(referer ? { referer } : {}) })
+      .catch(() => null);
+    status = resp?.status() || status;
+    if (!status) return null; // goto lỗi hẳn, không có phản hồi nào (DNS/kết nối chết, TLS lỗi thật...)
+    const text = await page
+      .evaluate(() => document.body?.innerText || document.body?.textContent || '')
+      .catch(() => '');
+    return { status, text: String(text || '').slice(0, 400) };
+  } finally {
+    await page.close().catch(() => {});
+  }
+}
+
 // FIX (03/12/2026 - "The hosted runner lost communication with the server" sau ~4h52p): Chrome ro ri
 // RAM/CPU dan trong job chay hang gio -> runner bi bo doi tai nguyen, mat ket noi, job chet dot ngot.
 // killBrowser(): dong han trinh duyet dung chung (co han 5s) roi SIGKILL de chac chan khong con tien trinh
@@ -832,6 +875,7 @@ module.exports = {
   fetchApiViaBrowser,
   fetchPageGlobal,
   fetchFirstRequestHeaders,
+  probeUrlViaBrowser,
   getBrowser,
   killBrowser,
   ensureSharedLibsExtracted
