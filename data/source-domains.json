@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-23T10:54:07.941Z",
+  "updatedAt": "2026-12-24T00:05:51.724Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.cash",
@@ -13,7 +13,7 @@
       "url": "https://gavangz.tech",
       "envVar": "GAVANG_BASE_URL",
       "role": "site",
-      "status": "moved",
+      "status": "alive",
       "from": "SOURCE_DOMAINS"
     },
     "gavang33": {
@@ -48,7 +48,7 @@
       "url": "https://xoigac.top",
       "envVar": "XOIGAC_DOMAIN",
       "role": "site",
-      "status": "down",
+      "status": "suspect",
       "from": "SOURCE_DOMAINS"
     },
     "xoiche": {
@@ -105,7 +105,8 @@
       "envVar": "CHUOICHIENTV_WATCH_DOMAIN",
       "role": "site",
       "status": "moved",
-      "from": "mặc định"
+      "from": "mặc định",
+      "found": "https://live15.chuoichientv.me"
     },
     "chuoichientv-player": {
       "url": "https://live.chuoichien.tv",
@@ -179,13 +180,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-11-03T03:45:14.881Z",
-      "source": "chuoichientv",
-      "from": "https://live05.chuoichientv.me",
-      "to": "https://live05.chuoichientv.me",
-      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
-    },
     {
       "at": "2026-11-03T07:25:36.624Z",
       "source": "xoilac",
@@ -1578,6 +1572,13 @@
       "from": "https://gavangz.store",
       "to": "https://gavangz.tech",
       "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn)"
+    },
+    {
+      "at": "2026-12-24T00:05:51.724Z",
+      "source": "chuoichientv",
+      "from": "https://live05.chuoichientv.me",
+      "to": "https://live05.chuoichientv.me",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tiêu đề nhắc tên nguồn)"
     }
   ]
 }
