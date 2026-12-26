@@ -819,22 +819,43 @@ async function probeUrlViaBrowser(url, opts = {}) {
   const page = await browser.newPage();
   try {
     if (userAgent) await page.setUserAgent(userAgent);
-    if (referer) await page.setExtraHTTPHeaders({ Referer: referer });
-    let status = 0;
-    page.on('response', (res) => {
+    // FIX (27/12/2026 — log "Chromium không mở được link (không rõ nguyên nhân cụ thể)" dù link vẫn
+    // phát được thật): bản trước goto() THẲNG vào url rồi coi goto() trả về null/bị reject là "không mở
+    // được link". Nhưng url ở đây luôn là file dữ liệu thô (.m3u8/.flv), KHÔNG phải trang HTML — tuỳ
+    // Content-Type CDN trả, Chrome headless có thể coi đây là 1 FILE TẢI VỀ và HUỶ điều hướng (goto()
+    // trả về null hoặc bị reject) dù server đã phản hồi hoàn toàn bình thường (200 + nội dung đúng) ->
+    // bị báo nhầm "không mở được" dù link thật vẫn ổn. Giờ dùng page.waitForResponse() để ĐỌC THẲNG
+    // response ngay khi nó về tới server, hoàn toàn KHÔNG phụ thuộc việc Chrome có "điều hướng/hiển thị
+    // xong trang" hay không — goto() chỉ dùng để KÍCH HOẠT request, kết quả trả về của nó (resolve/reject)
+    // bị bỏ qua hoàn toàn, không await.
+    await page.setRequestInterception(true);
+    const onRequest = (req) => {
       try {
-        if (res.url() === url) status = res.status();
-      } catch { /* bỏ qua */ }
-    });
-    const resp = await page
-      .goto(url, { waitUntil: 'domcontentloaded', timeout: timeoutMs, ...(referer ? { referer } : {}) })
-      .catch(() => null);
-    status = resp?.status() || status;
-    if (!status) return null; // goto lỗi hẳn, không có phản hồi nào (DNS/kết nối chết, TLS lỗi thật...)
-    const text = await page
-      .evaluate(() => document.body?.innerText || document.body?.textContent || '')
-      .catch(() => '');
-    return { status, text: String(text || '').slice(0, 400) };
+        if (req.url() === url && req.isNavigationRequest() && referer) {
+          const headers = { ...req.headers() };
+          delete headers.referer;
+          delete headers.Referer;
+          headers.referer = referer;
+          req.continue({ headers }).catch(() => {});
+          return;
+        }
+      } catch { /* rơi xuống continue() thường bên dưới */ }
+      req.continue().catch(() => {});
+    };
+    page.on('request', onRequest);
+    const waitRes = page.waitForResponse((res) => res.url() === url, { timeout: timeoutMs }).catch(() => null);
+    // Không await goto(): chỉ cần nó KÍCH HOẠT request, việc nó có "hiển thị xong trang" hay không (có
+    // thể không bao giờ xảy ra nếu bị Chrome coi là file tải về) không ảnh hưởng tới waitForResponse ở trên.
+    page.goto(url, { waitUntil: 'commit', timeout: timeoutMs }).catch(() => {});
+    const res = await waitRes;
+    page.off('request', onRequest);
+    if (!res) return null; // không có phản hồi nào về tới (DNS/kết nối chết, TLS lỗi thật, hoặc quá timeoutMs)
+    const status = res.status();
+    let text = '';
+    try {
+      text = (await res.text()).slice(0, 400);
+    } catch { /* đọc body lỗi -> vẫn trả status đã bắt được, text để rỗng */ }
+    return { status, text };
   } finally {
     await page.close().catch(() => {});
   }
