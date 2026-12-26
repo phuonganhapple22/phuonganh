@@ -234,8 +234,23 @@ function getKnownHostReferer(url) {
     return null;
   }
   // Thỏ Vàng: CDN phát (tc-playback.thogoth.pro) chỉ nhận Referer của trang player nhúng live.thogoth.pro.
+  // FIX (26/12/2026 — "vẫn không xem được" dù service đã gắn stream.referer đúng): bắt được curl THẬT
+  // từ DevTools cho thấy Referer trình duyệt gửi KHÔNG phải domain gốc (https://live.thogoth.pro/) mà
+  // PHẢI là đúng trang player nhúng của TỪNG luồng — https://live.thogoth.pro/video.html?id=webrtc://
+  // <host>/live/<guid> (link webrtc:// gốc của đúng luồng đó, không phải link .m3u8). Domain gốc trước
+  // đây vẫn "lọt" lúc dò bằng Chromium (Chromium có thể không bị CDN soi referer chặt bằng request của
+  // player thật), nhưng CDN từ chối phát thật cho referer gốc này -> người xem không xem được dù log
+  // báo "xác nhận phát được". Hàm này có độ ưu tiên CAO HƠN stream.referer mà service gắn (xem
+  // matchesToPlaylistEntries() cuối file) nên phải tự dựng ĐÚNG giá trị ở đây, không chỉ trả về domain
+  // gốc nữa — tách guid từ chính url .m3u8/.flv đang xử lý (CÙNG host + path với bản webrtc://, chỉ khác
+  // phần mở rộng) để dựng lại đúng URL trang nhúng của luồng đó.
   if (/(^|\.)thogoth\.pro$/i.test(host)) {
     const raw = String(process.env.THOVANG_PLAYER_DOMAIN || 'https://live.thogoth.pro').trim().replace(/\/+$/, '');
+    try {
+      const u = new URL(url);
+      const m = u.pathname.match(/\/live\/([^/]+?)(?:\.(?:m3u8|flv))?$/i);
+      if (m) return `${raw}/video.html?id=webrtc://${u.hostname}/live/${m[1]}`;
+    } catch { /* url không hợp lệ -> dùng fallback domain gốc bên dưới */ }
     return `${raw}/`;
   }
   if (/(^|\.)newpee\.workers\.dev$/i.test(host) || /(^|\.)matchora\.[a-z]+$/i.test(host)) {

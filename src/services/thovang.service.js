@@ -270,6 +270,24 @@ function resolvePlayUrl(data) {
   return '';
 }
 
+// FIX (26/12/2026 — "vẫn không xem được", bắt được curl THẬT từ DevTools): Referer CDN
+// tc-playback.thogoth.pro chấp nhận KHÔNG phải domain gốc (THOVANG_REFERER = https://live.thogoth.pro/)
+// mà PHẢI là đúng trang player nhúng của TỪNG luồng — https://live.thogoth.pro/video.html?id=webrtc://
+// <host>/live/<guid> (giữ nguyên link webrtc:// gốc làm query ?id=, không mã hoá — đúng như request thật
+// trình duyệt gửi). Trước đây gắn cứng domain gốc cho MỌI luồng -> CDN từ chối phát thật dù lúc dò bằng
+// Chromium vẫn "lọt" (có thể Chromium không bị soi theo cách CDN soi request phát thật). Hàm này dùng
+// chung cho cả referer gắn vào stream (ghi #EXTVLCOPT) VÀ referer lúc dò (probeM3u8Playable) để 2 nơi
+// luôn khớp nhau — xem thêm getKnownHostReferer() trong m3uPlaylist.js (ưu tiên cao hơn field này, đã
+// sửa dựng lại đúng y hệt cách này từ chính url .m3u8, phòng khi field referer bị thiếu/đè).
+function buildThovangReferer(playUrl) {
+  try {
+    const u = new URL(playUrl);
+    const m = u.pathname.match(/\/live\/([^/]+?)(?:\.(?:m3u8|flv))?$/i);
+    if (m) return `${THOVANG_REFERER}video.html?id=webrtc://${u.hostname}/live/${m[1]}`;
+  } catch { /* URL lỗi -> dùng fallback domain gốc bên dưới */ }
+  return THOVANG_REFERER;
+}
+
 function mapIdolStream(idol, data) {
   const liveUrl = resolvePlayUrl(data);
   if (!liveUrl) return null;
@@ -287,7 +305,7 @@ function mapIdolStream(idol, data) {
     playUrl: liveUrl,
     format: isFlv ? 'flv' : 'hls',
     cdn: 'HLS',
-    referer: THOVANG_REFERER,
+    referer: buildThovangReferer(liveUrl),
     quality: 'HD',
     isLive: true
   };
@@ -332,13 +350,14 @@ const M3U8_PROBE_CACHE_MS = 90 * 1000;
 // (probeUrlViaBrowser(), xem src/utils/browserFetch.js) — đúng cách Khán Đài/Giờ Vàng đang dùng
 // Chromium để dò/bắt link — thay vì fetch() của Node, để không còn gặp lỗi xác thực chứng chỉ
 // kiểu này nữa.
-async function probeM3u8Playable(url) {
-  const cached = m3u8ProbeCache.get(url);
+async function probeM3u8Playable(url, referer = THOVANG_REFERER) {
+  const cacheKey = `${referer}\u0000${url}`;
+  const cached = m3u8ProbeCache.get(cacheKey);
   if (cached && Date.now() - cached.at < M3U8_PROBE_CACHE_MS) return cached.result;
   const result = await (async () => {
     try {
       const res = await probeUrlViaBrowser(url, {
-        referer: THOVANG_REFERER,
+        referer,
         userAgent: THOVANG_UA,
         timeoutMs: M3U8_PROBE_TIMEOUT_MS
       });
@@ -379,7 +398,7 @@ async function probeM3u8Playable(url) {
       return { ok: false, drop: false, reason: `lỗi Chromium (CI): ${e?.message || e}` };
     }
   })();
-  m3u8ProbeCache.set(url, { at: Date.now(), result });
+  m3u8ProbeCache.set(cacheKey, { at: Date.now(), result });
   return result;
 }
 
@@ -397,7 +416,7 @@ async function fetchIdolStream(idol) {
     if (!data || !(Number(data.status) > 0) || !resolvePlayUrl(data)) return null;
     let stream = mapIdolStream(idol, data);
     if (stream && stream.format === 'hls') {
-      const probe = await probeM3u8Playable(stream.playUrl);
+      const probe = await probeM3u8Playable(stream.playUrl, stream.referer);
       if (!probe.ok) {
         console.warn(
           `[thovang] m3u8 idol=${id} (${idol?.fullName || ''}) KHÔNG xác nhận phát được — ${probe.reason}` +
