@@ -350,12 +350,20 @@ async function probeM3u8Playable(url) {
       const { status, text } = res;
       if (status === 200 && /^#EXTM3U/.test(text.trim())) {
         const hasSegments = /\.(ts|m3u8)(\?|$)/im.test(text);
+        if (hasSegments) {
+          return { ok: true, drop: false, reason: 'HLS hợp lệ, có dòng segment (xác nhận qua Chromium)' };
+        }
+        // FIX (26/12/2026 — "nguồn thỏ vàng các trận live không xem được" dù log vẫn ghi "xác nhận phát
+        // được"): manifest #EXTM3U hợp lệ nhưng KHÔNG có bất kỳ dòng segment/variant nào (playlist rỗng)
+        // CHẮC CHẮN không phát được trong bất kỳ player thật nào — đây chính là trường hợp đã ghi chú ở
+        // trên (CDN chỉ bật WebRTC cho luồng này, .m3u8 chỉ là suy đoán tên miền trùng, không có dữ liệu
+        // HLS thật). Trước đây case này vẫn trả ok:true + drop:false nên link rỗng vẫn bị giữ lại trong
+        // playlist. Đổi thành drop:true để loại hẳn link này (không ghi vào playlist) thay vì đưa cho
+        // người xem 1 link mở lên không phát được gì.
         return {
-          ok: true,
-          drop: false,
-          reason: hasSegments
-            ? 'HLS hợp lệ, có dòng segment (xác nhận qua Chromium)'
-            : 'HLS hợp lệ nhưng CHƯA thấy dòng segment nào (playlist rỗng — có thể stream này hiện chỉ phát qua WebRTC, HLS chưa có dữ liệu)'
+          ok: false,
+          drop: true,
+          reason: 'HLS trả về NHƯNG không có dòng segment/variant nào (playlist rỗng) -> BỎ link (stream này chỉ có WebRTC, không có bản HLS thật)'
         };
       }
       // Có phản hồi rõ ràng từ server (không phải lỗi mạng) nhưng KHÔNG phải playlist
