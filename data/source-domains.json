@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "updatedAt": "2026-12-31T07:04:52.996Z",
+  "updatedAt": "2026-12-31T21:59:43.882Z",
   "domains": {
     "giovang": {
       "url": "https://giovang.wine",
@@ -38,10 +38,10 @@
       "from": "SOURCE_DOMAINS"
     },
     "xoilac": {
-      "url": "https://xoilactv-bongdatructiep.cc",
+      "url": "https://xoilac-linkbongda.net",
       "envVar": "XOILAC_DOMAIN",
       "role": "site",
-      "status": "alive",
+      "status": "moved",
       "from": "SOURCE_DOMAINS"
     },
     "xoigac": {
@@ -179,13 +179,6 @@
     }
   },
   "history": [
-    {
-      "at": "2026-11-08T23:53:30.929Z",
-      "source": "chuoichientv",
-      "from": "https://live05.chuoichientv.me",
-      "to": "https://live05.chuoichientv.me",
-      "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
-    },
     {
       "at": "2026-11-09T11:00:39.806Z",
       "source": "xoilac",
@@ -1578,6 +1571,13 @@
       "from": "https://live05.chuoichientv.me",
       "to": "https://live05.chuoichientv.me",
       "via": "sửa tay biến SOURCE_DOMAINS hoặc nguồn khác"
+    },
+    {
+      "at": "2026-12-31T21:59:43.882Z",
+      "source": "xoilac",
+      "from": "https://xoilactv-bongdatructiep.cc",
+      "to": "https://xoilac-linkbongda.net",
+      "via": "chuyển hướng của chính trang (đã xác minh 2 lần: tên miền chứa tên nguồn, tiêu đề nhắc tên nguồn, đủ cấu trúc trang thật)"
     }
   ]
 }
